@@ -3,8 +3,9 @@
 Un eje lleva muro si:
   - hay un muro de la capa 001_Muros a lo largo del eje: alguna cara del muro paralela al eje y a
     entre DMIN y TOL de el (muro de 15 centrado: cara a 0.075), en un tramo de al menos LMIN; o
-  - hay un muro corrido fuera del eje pero pegado a el (su centro a no mas de CERCA): en PA el muro
-    a 10 cm de B, el del lavado a 17 cm del eje 10 y el de los banos a 40 cm del eje 11.
+  - hay un muro corrido fuera del eje pero pegado a el (su centro a no mas de CERCA): en PA los
+    muros a 10 cm de B, D y G. Los muros mas lejos de cualquier eje llevan eje propio
+    (agregar_ejes_auxiliares.py): L, M, 16 y 17.
 Una linea sola sobre el eje (borde de losa, lindero, linea punteada) no es muro.
 Se mide el largo de muro sobre cada eje. Uso: python3 ejes_con_muro.py PLANO.dxf
 """
@@ -14,7 +15,7 @@ import ezdxf
 LMIN = 0.30   # m de muro sobre el eje para contarlo
 TOL = 0.08    # m: cara del muro a no mas de TOL del eje (muro de 15 centrado: 0.075)
 DMIN = 0.03   # m: lineas mas cerca del eje son ejes de muro o bordes, no caras
-CERCA = 0.45  # m: muro corrido que todavia es de este eje (los ejes vecinos estan a 0.50)
+CERCA = 0.12  # m: muro corrido que todavia es de este eje (a 10 cm si; a 17 cm ya lleva eje propio)
 
 PLANTAS = {"PB": (29.26, 43.46), "PA": (46.237, 60.437), "AZ": (62.649, 76.849)}
 Y0, Y1 = 190.935, 222.656
@@ -68,7 +69,7 @@ def ejes(doc):
     for e in msp.query('LINE[layer=="002_EjesVerticales"]'):
         s, t = e.dxf.start, e.dxf.end
         for p, (xa, xb) in PLANTAS.items():
-            if abs(s.x - t.x) < 1e-3 and xa <= s.x <= xb and min(s.y, t.y) < Y0 + 1:
+            if abs(s.x - t.x) < 1e-3 and xa <= s.x <= xb and min(s.y, t.y) < Y0 + 1 and max(s.y, t.y) > Y1 - 1:
                 b = min((bb for bb in burb if bb[0].isalpha() and xa <= bb[1] <= xb),
                         key=lambda bb: abs(bb[1] - s.x))
                 res[p]["V"][b[0]] = (s.x, e.dxf.handle)

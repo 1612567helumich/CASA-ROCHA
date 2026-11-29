@@ -10,7 +10,7 @@ import pikepdf
 
 QUITAR = {  # de ejes_con_muro.py sobre el DXF de Diego (iguales en la version del 16 nov)
     "PB": set("C D F 1 2 3 7 9 10 13".split()),
-    "PA": set("E H 1 2 4 9 13 15".split()),
+    "PA": set("E H 1 2 4 9 10 11 13 15".split()),
     "AZ": set("B C E F H 1 4 5 7 9 10 11 12 13 15".split()),
 }
 COL_EJE = (0.357, 0.420, 0.522)
