@@ -493,7 +493,7 @@ $SKPOLY
   9
 $TDCREATE
  40
-2461374.987337963
+2461374.9889699076
   9
 $TDUCREATE
  40
@@ -501,7 +501,7 @@ $TDUCREATE
   9
 $TDUPDATE
  40
-2461374.987337963
+2461374.9889699076
   9
 $TDUUPDATE
  40
@@ -553,7 +553,7 @@ $SPLINESEGS
   9
 $HANDSEED
   5
-BE72
+C045
   9
 $SURFTAB1
  70
@@ -937,7 +937,7 @@ $FINGERPRINTGUID
   9
 $VERSIONGUID
   2
-{077F26FE-67A3-4FB8-ABDB-A1194443B578}
+{B524A448-A78F-4676-AEF7-7F827C84E1BF}
   9
 $EXTNAMES
 290
@@ -215307,6 +215307,390 @@ AcDbMText
   7
 OpenSans
   0
+LINE
+  5
+C037
+330
+17
+100
+AcDbEntity
+  8
+002_EjesVerticales
+100
+AcDbLine
+ 10
+30.335
+ 20
+190.935
+ 30
+0.0
+ 11
+30.335
+ 21
+222.656
+ 31
+0.0
+  0
+INSERT
+  5
+C038
+330
+17
+100
+AcDbEntity
+  8
+002_EjesVerticales
+100
+AcDbBlockReference
+ 66
+1
+  2
+EJE
+ 10
+30.335
+ 20
+190.735
+ 30
+0.0
+  0
+ATTRIB
+  5
+C039
+330
+C038
+100
+AcDbEntity
+  8
+0
+ 62
+0
+100
+AcDbText
+ 10
+30.17
+ 20
+190.635
+ 30
+0.0
+ 40
+0.2
+  1
+A'
+  7
+OpenSans
+ 72
+1
+ 11
+30.335
+ 21
+190.735
+ 31
+0.0
+100
+AcDbAttribute
+  2
+EJE
+ 70
+0
+ 74
+2
+ 71
+1
+ 72
+0
+ 11
+30.335
+ 21
+190.735
+ 31
+0.0
+  0
+SEQEND
+  5
+C03A
+330
+C038
+100
+AcDbEntity
+  8
+002_EjesVerticales
+  0
+INSERT
+  5
+C03B
+330
+17
+100
+AcDbEntity
+  8
+002_EjesVerticales
+100
+AcDbBlockReference
+ 66
+1
+  2
+EJE
+ 10
+30.335
+ 20
+222.856
+ 30
+0.0
+  0
+ATTRIB
+  5
+C03C
+330
+C03B
+100
+AcDbEntity
+  8
+0
+ 62
+0
+100
+AcDbText
+ 10
+30.17
+ 20
+222.756
+ 30
+0.0
+ 40
+0.2
+  1
+A'
+  7
+OpenSans
+ 72
+1
+ 11
+30.335
+ 21
+222.856
+ 31
+0.0
+100
+AcDbAttribute
+  2
+EJE
+ 70
+0
+ 74
+2
+ 71
+1
+ 72
+0
+ 11
+30.335
+ 21
+222.856
+ 31
+0.0
+  0
+SEQEND
+  5
+C03D
+330
+C03B
+100
+AcDbEntity
+  8
+002_EjesVerticales
+  0
+LINE
+  5
+C03E
+330
+17
+100
+AcDbEntity
+  8
+002_EjesVerticales
+100
+AcDbLine
+ 10
+46.914
+ 20
+190.935
+ 30
+0.0
+ 11
+46.914
+ 21
+222.656
+ 31
+0.0
+  0
+INSERT
+  5
+C03F
+330
+17
+100
+AcDbEntity
+  8
+002_EjesVerticales
+100
+AcDbBlockReference
+ 66
+1
+  2
+EJE
+ 10
+46.914
+ 20
+190.735
+ 30
+0.0
+  0
+ATTRIB
+  5
+C040
+330
+C03F
+100
+AcDbEntity
+  8
+0
+ 62
+0
+100
+AcDbText
+ 10
+46.694
+ 20
+190.635
+ 30
+0.0
+ 40
+0.2
+  1
+A''
+  7
+OpenSans
+ 72
+1
+ 11
+46.914
+ 21
+190.735
+ 31
+0.0
+100
+AcDbAttribute
+  2
+EJE
+ 70
+0
+ 74
+2
+ 71
+1
+ 72
+0
+ 11
+46.914
+ 21
+190.735
+ 31
+0.0
+  0
+SEQEND
+  5
+C041
+330
+C03F
+100
+AcDbEntity
+  8
+002_EjesVerticales
+  0
+INSERT
+  5
+C042
+330
+17
+100
+AcDbEntity
+  8
+002_EjesVerticales
+100
+AcDbBlockReference
+ 66
+1
+  2
+EJE
+ 10
+46.914
+ 20
+222.856
+ 30
+0.0
+  0
+ATTRIB
+  5
+C043
+330
+C042
+100
+AcDbEntity
+  8
+0
+ 62
+0
+100
+AcDbText
+ 10
+46.694
+ 20
+222.756
+ 30
+0.0
+ 40
+0.2
+  1
+A''
+  7
+OpenSans
+ 72
+1
+ 11
+46.914
+ 21
+222.856
+ 31
+0.0
+100
+AcDbAttribute
+  2
+EJE
+ 70
+0
+ 74
+2
+ 71
+1
+ 72
+0
+ 11
+46.914
+ 21
+222.856
+ 31
+0.0
+  0
+SEQEND
+  5
+C044
+330
+C042
+100
+AcDbEntity
+  8
+002_EjesVerticales
+  0
 VIEWPORT
   5
 7C78
@@ -225141,63 +225525,63 @@ AcDbGroup
  71
 1
 340
-8DF2
-340
-8DF9
-340
-8E06
-340
 8DF0
-340
-8DEB
-340
-8DF6
-340
-8DEE
-340
-8DFF
-340
-8DF1
-340
-8E05
-340
-8DEA
-340
-8DEC
-340
-8E03
-340
-8E07
-340
-8DF5
-340
-8E00
-340
-8DED
-340
-8E02
-340
-8DFD
-340
-8E91
-340
-8DFA
 340
 8DFE
 340
-8E01
+8E02
 340
-8E04
+8DED
+340
+8DEB
+340
+8DF1
+340
+8DEA
+340
+8DFD
 340
 8DFC
 340
+8E06
+340
+8E07
+340
+8DF2
+340
 8DF4
+340
+8E00
+340
+8DFF
+340
+8E01
+340
+8DEC
+340
+8DFA
+340
+8DF9
+340
+8DF5
 340
 8E09
 340
+8DEE
+340
 8DF8
 340
+8E04
+340
+8DF6
+340
+8E91
+340
 8E08
+340
+8E03
+340
+8E05
   0
 IMAGEDEF
   5
@@ -233721,7 +234105,7 @@ DictionaryVariables
 280
 0
   1
-1.4.5 @ 2026-11-29T23:41:46.367959+00:00
+1.4.5 @ 2026-11-29T23:44:07.502962+00:00
   0
 DICTIONARY
   5

@@ -27,7 +27,7 @@ AZ_TXT, BURB, BURB_TXT, EJE = (0x1d / 255, 0x3f / 255, 0x8a / 255), (0.48, 0.53,
 FILL_C, NEGRO_B, K1C = (0.91, 0.93, 0.96), (0.07, 0.07, 0.07), (0.17, 0.17, 0.17)
 
 # ---- ejes que llevan muro en PB (ejes_con_muro.py)
-EJES_V = {"A": 31.936, "B": 34.861, "E": 36.861, "G": 37.859, "H": 39.186, "J": 40.786}
+EJES_V = {"A'": 30.335, "A": 31.936, "B": 34.861, "E": 36.861, "G": 37.859, "H": 39.186, "J": 40.786}  # A': bano de afuera
 EJES_H = {"4": 198.956, "5": 199.556, "6": 200.558, "8": 203.560, "11": 209.057, "12": 211.056,
           "14": 215.056, "15": 217.981}
 
@@ -84,6 +84,10 @@ dint.add((34.861, 199.635, 34.861, 200.558))
 
 # ---- etiquetas de la hoja vieja
 et = json.load(open(f"{DATOS}/h2_etiquetas.json"))
+gruesos = []  # muros y vanos como rectangulos (para no pisarlos con las cajas)
+for (x0, y0, x1, y1), w in [(s_, 9.0) for s_ in muros] + [(s_, 3.0) for s_ in dint]:
+    gruesos.append(fitz.Rect(min(X(x0), X(x1)) - w / 2, min(Y(y0), Y(y1)) - w / 2,
+                             max(X(x0), X(x1)) + w / 2, max(Y(y0), Y(y1)) + w / 2))
 Xm = lambda xp: 31.936 + (xp - 232.5) / 60.0
 Ym = lambda yp: 193.61 + (1591.5 - yp) / 60.0
 
@@ -107,6 +111,7 @@ sh.draw_rect(fitz.Rect(0, 0, W, H)); sh.finish(fill=(1, 1, 1), color=None)
 # ejes
 for lab, x in EJES_V.items():
     linea((X(x), 91.5), (X(x), 1621.5), EJE, 0.75)
+# revision de ejes: cada muro con su eje (se imprime abajo)
 for lab, y in EJES_H.items():
     linea((76.5, Y(y)), (796.5, Y(y)), EJE, 0.75)
 burbujas = []
@@ -155,13 +160,19 @@ for lab in et["labels"]:
     tx, ty = lab["tip"]
     # caja: mismo tamano que el texto nuevo, mismo lugar; se recorre si pisa un castillo
     tw = fB.text_length(txt, fontsize=9.4)
-    bw = max(bx1 - bx0, tw + 2 * 6.75)
-    B = fitz.Rect(bx0, by0, bx0 + bw, by1)
-    for o in conc + k1s:
-        Ro = rect_pt(o["r"])
-        if B.intersects(Ro) and o is not c:
-            dx = (Ro.x0 - 2.5) - B.x1 if B.x1 > Ro.x0 and B.x0 < Ro.x0 else (Ro.x1 + 2.5 - B.x0 if B.x0 < Ro.x1 and B.x1 > Ro.x1 else 0)
-            B = fitz.Rect(B.x0 + dx, B.y0, B.x1 + dx, B.y1)
+    bw = max(bx1 - bx0, tw + 2 * 4.5)
+    cxb = (bx0 + bx1) / 2
+    B = fitz.Rect(cxb - bw / 2, by0, cxb + bw / 2, by1)
+    # si la caja pisa un castillo, un muro o un vano, se recorre de lado lo minimo
+    fijos = [rect_pt(o["r"]) for o in cast if o is not c] + gruesos
+    for _ in range(6):
+        pis = [Ro for Ro in fijos if B.intersects(Ro)]
+        if not pis:
+            break
+        Ro = pis[0]
+        der, izq = Ro.x1 + 2.0 - B.x0, Ro.x0 - 2.0 - B.x1
+        dx = der if abs(der) <= abs(izq) else izq
+        B = fitz.Rect(B.x0 + dx, B.y0, B.x1 + dx, B.y1)
     if abs(tx - sx) < 0.01:  # flecha vertical
         ax = min(max(sx, R.x0 + 3, B.x0 + 1), R.x1 - 3, B.x1 - 1)
         y_box = B.y1 if ty > B.y1 else B.y0
@@ -263,6 +274,10 @@ page_doc.save(OUT, garbage=4, deflate=True)
 # ---- revision: nada encimado
 txtb = [(B, "caja") for B, _, _ in cajas] + [(t, "K1") for t in k1txt] + [(fitz.Rect(cx - 9, cy - 9, cx + 9, cy + 9), "burbuja") for cx, cy, _ in burbujas]
 cuerpos = [(rect_pt(c["r"]), c["k"]) for c in cast]
+for (x0, y0, x1, y1), w in [(s_, 9.0) for s_ in muros] + [(s_, 3.0) for s_ in dint]:
+    a_, b_ = (X(x0), Y(y0)), (X(x1), Y(y1))
+    cuerpos.append((fitz.Rect(min(a_[0], b_[0]) - w / 2, min(a_[1], b_[1]) - w / 2,
+                              max(a_[0], b_[0]) + w / 2, max(a_[1], b_[1]) + w / 2), "muro"))
 malos = []
 for i, (a, ta) in enumerate(txtb):
     for b, tb in txtb[i + 1:]:
