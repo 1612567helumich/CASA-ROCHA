@@ -1,9 +1,11 @@
 """Que ejes llevan muro en cada planta del DXF (PB, PA, azotea).
 
-Un eje lleva muro si hay un muro de la capa 001_Muros a lo largo del eje: alguna cara del muro
-paralela al eje y a entre DMIN y TOL de el (muro de 15 centrado: cara a 0.075), en un tramo de al
-menos LMIN. Una linea sola sobre el eje (borde de losa, lindero) no es muro, y un muro corrido
-17 cm fuera del eje (cara a 0.095) tampoco cuenta.
+Un eje lleva muro si:
+  - hay un muro de la capa 001_Muros a lo largo del eje: alguna cara del muro paralela al eje y a
+    entre DMIN y TOL de el (muro de 15 centrado: cara a 0.075), en un tramo de al menos LMIN; o
+  - hay un muro corrido fuera del eje pero pegado a el (su centro a no mas de CERCA): en PA el muro
+    a 10 cm de B, el del lavado a 17 cm del eje 10 y el de los banos a 40 cm del eje 11.
+Una linea sola sobre el eje (borde de losa, lindero, linea punteada) no es muro.
 Se mide el largo de muro sobre cada eje. Uso: python3 ejes_con_muro.py PLANO.dxf
 """
 import sys
@@ -12,6 +14,7 @@ import ezdxf
 LMIN = 0.30   # m de muro sobre el eje para contarlo
 TOL = 0.08    # m: cara del muro a no mas de TOL del eje (muro de 15 centrado: 0.075)
 DMIN = 0.03   # m: lineas mas cerca del eje son ejes de muro o bordes, no caras
+CERCA = 0.45  # m: muro corrido que todavia es de este eje (los ejes vecinos estan a 0.50)
 
 PLANTAS = {"PB": (29.26, 43.46), "PA": (46.237, 60.437), "AZ": (62.649, 76.849)}
 Y0, Y1 = 190.935, 222.656
@@ -93,6 +96,28 @@ def muro_en_eje(segs, ori, c, lo, hi):
     return largo(tramos), tramos
 
 
+def muros_cerca(segs, ori, c, lo, hi):
+    """muros (par de caras de 0.10 a 0.26 m) paralelos al eje con su centro a no mas de CERCA."""
+    L = []
+    for (x0, y0), (x1, y1) in segs:
+        if ori == "V" and abs(x0 - x1) < 1e-4 and abs(x0 - c) < CERCA + 0.2:
+            L.append((x0, max(min(y0, y1), lo), min(max(y0, y1), hi)))
+        elif ori == "H" and abs(y0 - y1) < 1e-4 and abs(y0 - c) < CERCA + 0.2:
+            L.append((y0, max(min(x0, x1), lo), min(max(x0, x1), hi)))
+    out = []
+    for i, (c1, a1, b1) in enumerate(L):
+        for c2, a2, b2 in L[i + 1:]:
+            t = abs(c2 - c1)
+            a, b = max(a1, a2), min(b1, b2)
+            if 0.10 <= t <= 0.26 and b - a >= LMIN and abs((c1 + c2) / 2 - c) <= CERCA:
+                out.append(((c1 + c2) / 2 - c, a, b))
+    return out
+
+
+def lleva_muro(segs, ori, c, lo, hi):
+    return muro_en_eje(segs, ori, c, lo, hi)[0] > 0 or bool(muros_cerca(segs, ori, c, lo, hi))
+
+
 if __name__ == "__main__":
     doc = ezdxf.readfile(sys.argv[1])
     segs = segmentos(doc)
@@ -103,5 +128,7 @@ if __name__ == "__main__":
             for lab, (c, h) in sorted(E[p][ori].items(), key=lambda kv: kv[1][0]):
                 lo, hi = (Y0, Y1) if ori == "V" else (xa, xb)
                 L, tr = muro_en_eje(segs, ori, c, lo, hi)
-                print(f"  {ori} {lab:>2} {c:8.3f}  muro {L:5.2f} m  {'SI' if L > 0 else '--'}  "
-                      + " ".join(f"[{a:.2f},{b:.2f}]" for a, b in tr))
+                cer = [] if L > 0 else muros_cerca(segs, ori, c, lo, hi)
+                print(f"  {ori} {lab:>2} {c:8.3f}  muro {L:5.2f} m  {'SI' if L > 0 or cer else '--'}  "
+                      + " ".join(f"[{a:.2f},{b:.2f}]" for a, b in tr)
+                      + "".join(f" corrido {d:+.3f} [{a:.2f},{b:.2f}]" for d, a, b in cer))

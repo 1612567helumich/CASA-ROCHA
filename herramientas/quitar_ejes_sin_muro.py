@@ -36,7 +36,7 @@ for p, (xa, xb) in M.PLANTAS.items():
     for ori in ("V", "H"):
         for lab, (c, h) in sorted(E[p][ori].items(), key=lambda kv: kv[1][0]):
             lo, hi = (M.Y0, M.Y1) if ori == "V" else (xa, xb)
-            if M.muro_en_eje(segs, ori, c, lo, hi)[0] > 0:
+            if M.lleva_muro(segs, ori, c, lo, hi):
                 continue
             nb = borrar_eje(doc.entitydb[h], lab)
             assert nb == 2, (p, lab, nb)
