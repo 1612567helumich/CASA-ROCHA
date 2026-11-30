@@ -12,6 +12,10 @@ PA
     eje de atras y el K8 (15 x 105). Muro de concreto con su pier propio (PA-...-K#).
   - Fuera las 11 columnas K1 dentro de esos castillos (una es el K1 pegado al K3 del eje 8 en J);
     el K1 del lavado queda a pano del muro.
+Limpieza
+  - Fuera el apoyo del punto de la mochetilla y 4 puntos de usuario sueltos (sin elemento ni carga).
+  - Los tinacos (1 500 kg c/u) quedaban en puntos sin elemento: la dala del eje 12 de azotea se parte
+    en esos puntos para que la carga entre a la estructura.
 
 Uso: python3 e2k_cambios_r12.py R1.1.e2k R1.2.e2k
 """
@@ -209,6 +213,25 @@ for n in ("WC193", "WC194"):
 # C88: en PA quedaba en el arranque del K3 del eje 8 en J (el K1 del plano esta pegado al K3, sobra)
 for c in "C73 C74 C10018 C10022 C87 C95 C97 C101 C104 C10014 C88".split():
     quitar_asignacion("LINE", c, PA)
+
+# ================= limpieza: puntos sueltos y tinacos
+# 4 puntos de usuario sin ningun elemento ni carga (ya venian en R1.1)
+for p in ("99", "176", "217", "218"):
+    borrar.add(m.idx[("P", p)][0])
+    for i, l in enumerate(L):
+        if re.match(rf'(POINTASSIGN|POINTLOAD)\s+"{p}"\s', l.strip()):
+            borrar.add(i)
+# tinacos (puntos 242 en x = 7.00 y 243 en x = 8.25, carga de 1 500 kg c/u) sobre la dala B50127_9
+# del eje 12 en azotea (79 -> 101): se parte la dala en esos puntos para que la carga llegue a la estructura
+i = m.idx[("L", "B50127_9")][0]
+assert '"79"' in linea(i) and '"101"' in linea(i), linea(i)
+set_linea(i, linea(i).replace('"101"', '"242"'))
+despues[i] += ['  LINE  "B50127_9a"  BEAM  "242"  "243"  0', '  LINE  "B50127_9b"  BEAM  "243"  "101"  0']
+for j in m.lasg[("B50127_9", PA)]["_i"]:
+    despues[j] += [linea(j).replace('"B50127_9"', f'"B50127_9{s_}"') for s_ in ("a", "b")]
+for j, l in enumerate(L):
+    if l.strip().startswith("GROUP") and 'LINE "B50127_9"' in l:
+        despues[j] += [l.replace('"B50127_9"', f'"B50127_9{s_}"') for s_ in ("a", "b")]
 
 # ================= escribir
 fin_puntos = max(i for i, s in enumerate(m.sec_of) if s == "POINT COORDINATES" and L[i].strip().startswith("POINT "))
