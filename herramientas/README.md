@@ -32,3 +32,5 @@ Orden para rehacer el DXF: `quitar_ejes_sin_muro.py` → `agregar_ejes_auxiliare
 |---|---|
 | `e2k.py` | Lee un .e2k (puntos, muros, columnas, asignaciones) y deja editarlo sin tocar lo demás. Guarda con saltos de línea de Windows. |
 | `e2k_cambios_r12.py R1.1.e2k R1.2.e2k` | R1.2: castillos de los planos (quita la mochetilla de 0.10, extremos de castillos de concreto de PB a la medida, castillos de concreto de PA con su pier, K8, fuera las columnas K1 dentro de concreto). |
+| `e2k_editar.py` | Editor de e2k (mover puntos, partir muros, sección y pier, quitar con grupos y cargas) y revisión de todas las referencias al guardar. |
+| `e2k_cambios_r13.py R1.2.e2k R1.3.e2k` | R1.3: los dos castillos nuevos de PA del piers R1.2 (K2 de 50 en el eje 17 junto a J y K9 de 55 en el eje 16 junto a P). |
