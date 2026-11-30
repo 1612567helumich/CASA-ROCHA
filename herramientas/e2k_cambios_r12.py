@@ -168,6 +168,11 @@ cambiar_punto("LINE", "B50088_3", "80013", "183")
 cambiar_punto("LINE", "B90006_3", "500", "280")
 for p in ("500", "80013"):
     borrar.add(m.idx[("P", p)][0])
+    # y todo lo que nombre a esos puntos (apoyos, cargas, grupos): si no, ETABS no abre el archivo
+    for i, l in enumerate(L):
+        s_ = l.strip()
+        if re.match(rf'(POINTASSIGN|POINTLOAD)\s+"{p}"\s', s_) or re.match(rf'GROUP "[^"]+"\s+POINT\s+"{p}"\s', s_):
+            borrar.add(i)
 
 # 2) extremos de castillos de concreto (coordenadas del modelo = DXF - eje A, eje 1)
 MOVER = [((5.2979, 5.946), (5.248, 5.946)), ((3.548, 5.946), (3.651, 5.946)), ((2.225, 5.346), (2.201, 5.346)),
@@ -197,7 +202,7 @@ partir("WC183", PA, "H", 8.225, "WC183K", "MuroConcreto15", "PA-12-K3", "fin")
 partir("WC184", PA, "H", 8.225, "WC184K", "MuroConcreto15", "PA-12-K3", "fin")
 # eje de atras en E: K4 de 4.525 a 5.325 (el muro va de 4.426 a 5.925)
 for n in ("WC190", "WC191"):
-    partir(n, PA, "H", 5.325, n + "T", None, None, "fin")                    # 5.325-5.925 sigue de tabique
+    partir(n, PA, "H", 5.325, n + "T", None, "PA-14-2B", "fin")              # 5.325-5.925 tabique, pier aparte
     partir(n, PA, "H", 4.525, n + "K", "MuroConcreto15", "PA-14-K4", "fin")  # 4.525-5.325 concreto
 for n in ("WC193", "WC194"):
     asignar(n, PA, "MuroConcreto15", "PA-14-K8")
@@ -220,5 +225,37 @@ for i, l in enumerate(out):
         out[i] = l + "  (R1.2: castillos de los planos, 30 nov 2026)"
         break
 open(dst, "w", encoding="latin-1", newline="\r\n").write("\n".join(out))
+
+# ---------- revision: todo lo que se nombra debe existir
+r = E2K(dst)
+txt = [l.strip() for l in r.lines]
+piers = {re.match(r'PIERNAME\s+"([^"]+)"', t).group(1) for t in txt if t.startswith("PIERNAME")}
+secs = set(re.findall(r'(?:SHELLPROP|FRAMESECTION)\s+"([^"]+)"', "\n".join(txt)))
+errores = []
+for t in txt:
+    mm = re.match(r'(POINTASSIGN|POINTLOAD)\s+"([^"]+)"', t)
+    if mm and mm.group(2) not in r.pts:
+        errores.append(t)
+    mm = re.match(r'GROUP "[^"]+"\s+(POINT|LINE|AREA)\s+"([^"]+)"\s+"([^"]+)"', t)
+    if mm:
+        k, n, st = mm.groups()
+        if (k == "POINT" and n not in r.pts) or (k == "LINE" and (n, st) not in r.lasg) or (k == "AREA" and (n, st) not in r.aasg):
+            errores.append(t)
+    mm = re.match(r'(LINELOAD|AREALOAD)\s+"([^"]+)"\s+"([^"]+)"', t)
+    if mm and (mm.group(2), mm.group(3)) not in (r.lasg if mm.group(1) == "LINELOAD" else r.aasg):
+        errores.append(t)
+    if t.startswith(("AREAASSIGN", "LINEASSIGN")):
+        pp = re.search(r'PIER\s+"([^"]+)"', t)
+        if pp and pp.group(1) not in piers:
+            errores.append(t)
+        ss = re.search(r'SECTION "([^"]+)"', t)
+        if ss and ss.group(1) not in secs and ss.group(1) != "None":
+            errores.append("seccion? " + t)
+for n, (tp, ps, o) in r.areas.items():
+    errores += [f"area {n} punto {q}" for q in ps if q not in r.pts]
+for n, (tp, p1, p2, o) in r.lns.items():
+    errores += [f"linea {n} punto {q}" for q in (p1, p2) if q not in r.pts]
+print("revision de referencias:", "sin errores" if not errores else errores[:10])
+assert not errores
 print(f"lineas borradas {len(borrar)}, cambiadas {len(cambio)}, agregadas {sum(len(v) for v in despues.values())}")
 print("puntos nuevos:", [p.split('"')[1] for p in nuevos_puntos], "| piers nuevos:", nuevos_piers)
