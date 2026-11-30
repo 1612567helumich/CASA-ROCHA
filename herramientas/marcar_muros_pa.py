@@ -7,16 +7,24 @@ está a x_pt = 1047.506 + 60·x, y_pt = 1591.5 − 60·y (los muros naranjas de 
 Etiquetas con el nombre del pier de ETABS; no se enciman con textos, castillos, muros ni otras etiquetas,
 y las flechas no se cruzan (se revisa al final).
 
-Uso: python3 marcar_muros_pa.py PIERS_R12.pdf MUROS.xlsx MODELO_R12.e2k SALIDA.pdf [FOTO.png]
+Con --concreto: propuesta de muros de concreto nuevos en PA, suponiendo ya la columna a la mitad de las 3 dalas.
+Los que no pasan se vuelven de concreto (15 cm, f'c 250; V_R con NTC-C 6.5.5.3.3 y 6.5.5.3.4), menos PA-3-2,
+PA-12-1 y PA-F-1: van sobre esas dalas, su V_R no es 0 y casi todo su V_u viene de la dala, así que con la
+columna deben pasar de tabique (se confirma en la corrida).
+
+Uso: python3 marcar_muros_pa.py PIERS_R12.pdf MUROS.xlsx MODELO_R12.e2k SALIDA.pdf [FOTO.png] [--concreto]
 """
+import math
 import sys
 from collections import defaultdict
 import openpyxl
 import pymupdf as fitz
 from e2k import E2K
 
-PDF, XLSX, E2KF, OUT = sys.argv[1:5]
-FOTO = sys.argv[5] if len(sys.argv) > 5 else None
+ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
+CONC = "--concreto" in sys.argv
+PDF, XLSX, E2KF, OUT = ARGS[:4]
+FOTO = ARGS[4] if len(ARGS) > 4 else None
 
 FB = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 FR = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
@@ -32,12 +40,13 @@ NEGRO, GRIS_T, K1C = (0.07, 0.07, 0.07), (1 / 3, 1 / 3, 1 / 3), (0.17, 0.17, 0.1
 ZONA = fitz.Rect(845, 250, 1640, 1655)  # donde pueden ir etiquetas (la PA, sin la columna de tablas)
 
 # ---------------- muros que no pasan (hoja MUROS)
-ws = openpyxl.load_workbook(XLSX, data_only=True)["MUROS"]
+wb = openpyxl.load_workbook(XLSX, data_only=True)
+ws = wb["MUROS"]
 malos = {}
 for r in ws.iter_rows(min_row=6, values_only=True):
     if r[1] and r[2] == "N+6.00" and str(r[152]).startswith("NO CUMPLE"):
         malos[r[1]] = dict(L=r[5], vu=r[62], pumin=r[65], vr=r[131], ratio=r[132], razon=str(r[150] or ""),
-                           viga=r[35], lv=r[38])
+                           viga=r[35], lv=r[38], H=r[70])
 ORDEN = ["PA-3-1", "PA-3-2", "PA-5-1", "PA-7-1", "PA-8-1", "PA-8-2", "PA-Y14.02-1", "PA-Y14.25-1",
          "PA-Y15.85-1", "PA-12-1", "PA-12-2", "PA-14-1", "PA-14-2", "PA-14-2B", "PA-X3.03-1", "PA-C-1",
          "PA-X4.33-1", "PA-X4.33-2", "PA-F-1", "PA-G-1"]
@@ -61,6 +70,33 @@ lv_viga = {d["viga"]: d["lv"] for d in malos.values() if "muro sobre viga" in d[
 assert sorted(lv_viga) == sorted(v for _, _, v in DALAS), lv_viga
 for _, (xa, ya, xb, yb), v in DALAS:  # claro a paños = entre ejes − 2 medios muros de 15
     assert abs(abs(xb - xa) + abs(yb - ya) - 0.15 - lv_viga[v]) < 0.005, (v, lv_viga[v])
+
+# parte del V_u que es carga vertical: (Max + Min)/2 de V2 en las combinaciones de sismo (PIER_FORCES)
+pf = defaultdict(dict)
+for r in wb["PIER_FORCES"].iter_rows(min_row=9, values_only=True):
+    if r[1] == "N+6.00" and r[2] in malos:
+        pf[r[2]][(r[3], r[5], r[6])] = r[8]
+grav_pct = {}
+for pier, g in pf.items():
+    vg, vs = max(((abs((v + g[(c, "Min", l)]) / 2), abs((v - g[(c, "Min", l)]) / 2))
+                  for (c, st, l), v in g.items() if st == "Max"), key=lambda t: t[0] + t[1])
+    grav_pct[pier] = 100 * vg / (vg + vs)
+SIGUEN = ["PA-3-2", "PA-12-1", "PA-F-1"] if CONC else []   # siguen de tabique (sobre las dalas con columna)
+NUEVOS = [p for p in ORDEN if p not in SIGUEN]
+assert all(malos[p]["viga"] in lv_viga and malos[p]["vr"] for p in SIGUEN)
+FILL_C, GRIS_B, GRIS_TT = (0.91, 0.93, 0.96), (0.55, 0.55, 0.55), (0.25, 0.25, 0.25)
+
+
+def vr_concreto(d):
+    """V_R (t) del muro si es de concreto: 15 cm, f'c 250, p_t 0.003, f_yt 4200, F_R 0.75 (NTC-C 6.5.5.3.3 y .4)."""
+    acv = 15 * d["L"] * 100
+    hl = d["H"] / d["L"]
+    ac = 0.80 if hl <= 1.5 else 0.53 if hl >= 2.0 else 0.80 - 0.27 * (hl - 1.5) / 0.5
+    if d["pumin"] < 0:  # tensión neta
+        ac = max(0.0, min(ac, 0.53 * (1 + d["pumin"] * 1000 / (35 * acv))))
+    assert d["vu"] <= 2 * math.sqrt(250) * acv / 1000  # 6.5.5.3.2
+    return 0.75 * (ac * math.sqrt(250) + 0.003 * 4200) * acv / 1000
+
 
 # ---------------- tramos de cada pier en el modelo
 m = E2K(E2KF)
@@ -204,11 +240,11 @@ def candidatos(segs, w, h, tip_off):
     for a, b in segs:
         hor = abs(a[1] - b[1]) < 1e-3
         Ls = abs(b[0] - a[0]) + abs(b[1] - a[1])
-        fr = (0.5, 0.35, 0.65, 0.2, 0.8) if Ls > 30 else (0.5,)
+        fr = (0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9) if Ls > 30 else (0.5, 0.3, 0.7) if Ls > 14 else (0.5,)
         for f in fr:
             px, py = a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])
             for lado in (-1, 1):
-                for gap in (9, 14, 20, 28, 38, 50, 64):
+                for gap in (9, 14, 20, 28, 38, 50, 64, 80, 98):
                     for sh in (0, -0.3, 0.3, -0.5, 0.5):
                         if hor:
                             cx = px + sh * (w - 10)
@@ -254,11 +290,22 @@ def costo_ejes(B):
 
 # etiquetas de muros (rojas, una línea) y de dalas (amarillas, dos líneas)
 tareas = []
+L_NUEVO = {"PA-14-1": 0.50}  # en R1.3 la mitad de PA-14-1 ya es el K2 de 50
+dos = {}
 for pier in ORDEN:
-    w = fB.text_length(pier, fontsize=9.4) + 9
-    tareas.append(("muro", pier, [pier], w, 16.0, rojos[pier], 5.5))
+    if not CONC:
+        txt, tipo = pier, "muro"
+    elif pier in SIGUEN:
+        txt, tipo = f"{pier} · tabique", "tab"
+    else:
+        txt, tipo = f"{pier} · {L_NUEVO.get(pier, malos[pier]['L']):.2f} m", "conc"
+    w = fB.text_length(txt, fontsize=9.4) + 9
+    tareas.append((tipo, pier, [txt], w, 16.0, rojos[pier], 5.5))
+    if " · " in txt:  # si no cabe en una línea, en dos: nombre arriba y lo demás abajo
+        l1, l2 = txt.split(" · ")
+        dos[pier] = ([l1, l2], max(fB.text_length(l1, fontsize=9.4), fR.text_length(l2, fontsize=8.6)) + 9, 27.0)
 for eje, viga, p, hor in columnas:
-    l1, l2 = f"Dala {lv_viga[viga]:.2f} m", "columna a la mitad"
+    l1, l2 = f"Dala {lv_viga[viga]:.2f} m", "con columna a la mitad" if CONC else "columna a la mitad"
     w = max(fB.text_length(l1, fontsize=9.4), fR.text_length(l2, fontsize=8.6)) + 9
     seg = ((p.x - 0.01, p.y), (p.x + 0.01, p.y)) if hor else ((p.x, p.y - 0.01), (p.x, p.y + 0.01))
     tareas.append(("dala", eje, [l1, l2], w, 27.0, [seg], 7.5))
@@ -267,6 +314,10 @@ tareas.sort(key=lambda t: sum(1 for c in candidatos(t[5], t[3], t[4], t[6]) if l
 for tipo, clave, lineas, w, h, segs, off in tareas:
     cands = sorted((c for c in candidatos(segs, w, h, off) if libre(c[1], c[2], c[3])),
                    key=lambda c: c[0] + costo_ejes(c[1]))
+    if not cands and clave in dos:
+        lineas, w, h = dos[clave]
+        cands = sorted((c for c in candidatos(segs, w, h, off) if libre(c[1], c[2], c[3])),
+                       key=lambda c: c[0] + costo_ejes(c[1]))
     assert cands, ("sin lugar", clave)
     _, B, st, tp = cands[0]
     cajas.append((B, lineas, tipo))
@@ -279,11 +330,28 @@ for a, b in halos:
     sh.finish(color=AMAR, width=22, lineCap=0, closePath=False, stroke_opacity=0.55)
 sh.commit()
 sh = page.new_shape()
-for segs in rojos.values():
+interiores = []  # tramos de concreto nuevos: los K1 de en medio quedan dentro del concreto
+for pier, segs in rojos.items():
     for a, b in segs:
-        sh.draw_line(a, b)
-        sh.finish(color=ROJO, width=11, lineCap=0, closePath=False)
+        if CONC and pier in NUEVOS:
+            sh.draw_rect(rect_seg(a, b, 4.6))
+            sh.finish(color=AZUL, fill=FILL_C, width=1.2)
+            interiores.append((a, b))
+        elif not CONC:
+            sh.draw_line(a, b)
+            sh.finish(color=ROJO, width=11, lineCap=0, closePath=False)
+
+
+def adentro(c, a, b):
+    hor = abs(a[1] - b[1]) < 1e-3
+    u, v0, v1 = (c.x, min(a[0], b[0]), max(a[0], b[0])) if hor else (c.y, min(a[1], b[1]), max(a[1], b[1]))
+    off = abs(c.y - a[1]) if hor else abs(c.x - a[0])
+    return off < 1.5 and v0 + 6 < u < v1 - 6
+
+
 for R in k1:
+    if any(adentro((R.tl + R.br) / 2, a, b) for a, b in interiores):
+        continue
     sh.draw_rect(R)
     sh.finish(fill=K1C, color=None)
 for eje, viga, p, hor in columnas:
@@ -293,8 +361,10 @@ for eje, viga, p, hor in columnas:
     sh.draw_line(R.tl, R.br)
     sh.draw_line(R.tr, R.bl)
     sh.finish(color=AZUL, width=0.7, closePath=False)
+ESTILO = {"muro": (ROJO, ROJO_T, (1, 1, 1)), "conc": (AZUL, AZ_TXT, (1, 1, 1)),
+          "tab": (GRIS_B, GRIS_TT, (1, 1, 1)), "dala": (AMAR_B, NEGRO, AMAR_F)}
 for st, tp, tipo in flechas:
-    c = ROJO if tipo == "muro" else AMAR_B
+    c = ESTILO[tipo][0]
     dx, dy = tp[0] - st[0], tp[1] - st[1]
     L = (dx * dx + dy * dy) ** 0.5
     ux, uy = dx / L, dy / L
@@ -306,10 +376,7 @@ for st, tp, tipo in flechas:
     sh.finish(fill=c, color=None, closePath=True)
 for B, lineas, tipo in cajas:
     sh.draw_rect(B, radius=(2.25 / B.width, 2.25 / B.height))
-    if tipo == "muro":
-        sh.finish(color=ROJO, fill=(1, 1, 1), width=1.05)
-    else:
-        sh.finish(color=AMAR_B, fill=AMAR_F, width=1.05)
+    sh.finish(color=ESTILO[tipo][0], fill=ESTILO[tipo][2], width=1.05)
 sh.commit()
 
 
@@ -325,81 +392,187 @@ def centrado(cx, cy, s, font, size, color):
 nuevos = []  # para revisar encimes de lo que se escribe
 for B, lineas, tipo in cajas:
     cx, cy = (B.x0 + B.x1) / 2, (B.y0 + B.y1) / 2
-    if tipo == "muro":
-        centrado(cx, cy, lineas[0], fB, 9.4, ROJO_T)
+    if tipo != "dala" and len(lineas) == 1:
+        centrado(cx, cy, lineas[0], fB, 9.4, ESTILO[tipo][1])
+    elif tipo != "dala":
+        centrado(cx, cy - 5.6, lineas[0], fB, 9.4, ESTILO[tipo][1])
+        centrado(cx, cy + 5.8, lineas[1], fR, 8.6, ESTILO[tipo][1])
     else:
         centrado(cx, cy - 5.6, lineas[0], fB, 9.4, NEGRO)
         centrado(cx, cy + 5.8, lineas[1], fR, 8.6, NEGRO)
     nuevos.append(B)
 
-# ---------------- leyenda y tabla (columna de la derecha, abajo de las secciones K8 y K9)
-x0, y = 1648.0, 668.0
-texto(x0, y + 10.5, "Muros de tabique de PA que NO pasan: 20 de 28", fB, 10.5, NEGRO)
-nuevos.append(fitz.Rect(x0, y, x0 + fB.text_length("Muros de tabique de PA que NO pasan: 20 de 28", fontsize=10.5), y + 13))
-y += 24
-sh = page.new_shape()
-ley = [("rojo", "Muro que no pasa por cortante (etiqueta = pier de ETABS)"),
-       ("amarillo", "Dala que no pasa (muro sobre viga, NTC-M 4.1.18)"),
-       ("columna", "Columna a la mitad del claro, hasta la cimentación: así pasan las 3")]
-for tipo, s in ley:
-    if tipo == "rojo":
-        sh.draw_rect(fitz.Rect(x0 + 2, y + 1.5, x0 + 29, y + 10.5))
-        sh.finish(fill=ROJO, color=None)
-    elif tipo == "amarillo":
-        sh.draw_rect(fitz.Rect(x0 + 2, y - 1, x0 + 29, y + 13))
-        sh.finish(fill=AMAR, color=None, fill_opacity=0.55)
-    else:
-        R = fitz.Rect(x0 + 8.5, y - 1.5, x0 + 22.5, y + 12.5)
-        sh.draw_rect(R)
-        sh.finish(color=AZUL, fill=(1, 1, 1), width=1.2, dashes="[2.2 1.6] 0")
-        sh.draw_line(R.tl, R.br)
-        sh.draw_line(R.tr, R.bl)
-        sh.finish(color=AZUL, width=0.7, closePath=False)
-    texto(x0 + 36, y + 9.5, s, fR, 9.0, NEGRO)
-    nuevos.append(fitz.Rect(x0 + 36, y, x0 + 36 + fR.text_length(s, fontsize=9.0), y + 11))
-    y += 19
-y += 8
-COLS = [("Muro", 0), ("Dónde", 66), ("L m", 150), ("V_u t", 178), ("V_R t", 209), ("Por qué", 240)]
-for s, dx in COLS:
-    texto(x0 + dx, y + 8.5, s, fB, 8.25, GRIS_T)
-    nuevos.append(fitz.Rect(x0 + dx, y, x0 + dx + fB.text_length(s, fontsize=8.25), y + 10))
-y += 13
-sh.draw_rect(fitz.Rect(x0, y, 2062, y + 0.75))
-sh.finish(fill=(0.6, 0.6, 0.6), color=None)
-y += 5
-
-
-def porque(d):
-    if not d["vr"]:
-        a = ["Con sismo queda en tensión", f"(P = −{abs(d['pumin']):.2f} t), V_R = 0"]
-    else:
-        a = [f"V_u = {100 * d['ratio']:.0f}% de V_R"]
-    if "muro sobre viga" in d["razon"]:
-        a.append(f"y su dala de {d['lv']:.2f} m no pasa")
-    return a
-
-
-for pier in ORDEN:
-    d = malos[pier]
-    cols = [([pier], fB, ROJO_T), (list(DONDE[pier]), fR, NEGRO), ([f"{d['L']:.2f}"], fR, NEGRO),
-            ([f"{d['vu']:.2f}"], fR, NEGRO), ([f"{d['vr']:.2f}" if d["vr"] else "0"], fR, NEGRO), (porque(d), fR, NEGRO)]
-    n = max(len(c[0]) for c in cols)
-    for (lineas, font, color), (_, dx) in zip(cols, COLS):
-        for i, s in enumerate(lineas):
-            texto(x0 + dx, y + 9 + 10.6 * i, s, font, 8.6, color)
-            nuevos.append(fitz.Rect(x0 + dx, y + 1 + 10.6 * i, x0 + dx + font.text_length(s, fontsize=8.6), y + 11 + 10.6 * i))
-    y += 10.6 * n + 6
-    sh.draw_rect(fitz.Rect(x0, y - 2.5, 2062, y - 1.75))
-    sh.finish(fill=(0.81, 0.81, 0.81), color=None)
-y += 6
-notas = ["Fuerzas de la corrida del 30 nov (modelo R1.2), hoja de muros.",
-         "En R1.3 ya van el K2 de 50 (eje 17, junto a J) y el K9 de 55",
-         "(eje 16, junto a P): PA-14-1 queda de 0.50 m de tabique.",
-         "PA-Y14.25-1 es el muro de 7.5 cm del clóset."]
-for s in notas:
-    texto(x0, y + 9, s, fR, 9.0, NEGRO)
-    nuevos.append(fitz.Rect(x0, y, x0 + fR.text_length(s, fontsize=9.0), y + 11))
+def tabla_no_pasan():
+    global y, sh
+    # ---------------- leyenda y tabla (columna de la derecha, abajo de las secciones K8 y K9)
+    x0, y = 1648.0, 668.0
+    texto(x0, y + 10.5, "Muros de tabique de PA que NO pasan: 20 de 28", fB, 10.5, NEGRO)
+    nuevos.append(fitz.Rect(x0, y, x0 + fB.text_length("Muros de tabique de PA que NO pasan: 20 de 28", fontsize=10.5), y + 13))
+    y += 24
+    sh = page.new_shape()
+    ley = [("rojo", "Muro que no pasa por cortante (etiqueta = pier de ETABS)"),
+           ("amarillo", "Dala que no pasa (muro sobre viga, NTC-M 4.1.18)"),
+           ("columna", "Columna a la mitad del claro, hasta la cimentación: así pasan las 3")]
+    for tipo, s in ley:
+        if tipo == "rojo":
+            sh.draw_rect(fitz.Rect(x0 + 2, y + 1.5, x0 + 29, y + 10.5))
+            sh.finish(fill=ROJO, color=None)
+        elif tipo == "amarillo":
+            sh.draw_rect(fitz.Rect(x0 + 2, y - 1, x0 + 29, y + 13))
+            sh.finish(fill=AMAR, color=None, fill_opacity=0.55)
+        else:
+            R = fitz.Rect(x0 + 8.5, y - 1.5, x0 + 22.5, y + 12.5)
+            sh.draw_rect(R)
+            sh.finish(color=AZUL, fill=(1, 1, 1), width=1.2, dashes="[2.2 1.6] 0")
+            sh.draw_line(R.tl, R.br)
+            sh.draw_line(R.tr, R.bl)
+            sh.finish(color=AZUL, width=0.7, closePath=False)
+        texto(x0 + 36, y + 9.5, s, fR, 9.0, NEGRO)
+        nuevos.append(fitz.Rect(x0 + 36, y, x0 + 36 + fR.text_length(s, fontsize=9.0), y + 11))
+        y += 19
+    y += 8
+    COLS = [("Muro", 0), ("Dónde", 66), ("L m", 150), ("V_u t", 178), ("V_R t", 209), ("Por qué", 240)]
+    for s, dx in COLS:
+        texto(x0 + dx, y + 8.5, s, fB, 8.25, GRIS_T)
+        nuevos.append(fitz.Rect(x0 + dx, y, x0 + dx + fB.text_length(s, fontsize=8.25), y + 10))
     y += 13
+    sh.draw_rect(fitz.Rect(x0, y, 2062, y + 0.75))
+    sh.finish(fill=(0.6, 0.6, 0.6), color=None)
+    y += 5
+
+
+    def porque(d):
+        if not d["vr"]:
+            a = ["Con sismo queda en tensión", f"(P = −{abs(d['pumin']):.2f} t), V_R = 0"]
+        else:
+            a = [f"V_u = {100 * d['ratio']:.0f}% de V_R"]
+        if "muro sobre viga" in d["razon"]:
+            a.append(f"y su dala de {d['lv']:.2f} m no pasa")
+        return a
+
+
+    for pier in ORDEN:
+        d = malos[pier]
+        cols = [([pier], fB, ROJO_T), (list(DONDE[pier]), fR, NEGRO), ([f"{d['L']:.2f}"], fR, NEGRO),
+                ([f"{d['vu']:.2f}"], fR, NEGRO), ([f"{d['vr']:.2f}" if d["vr"] else "0"], fR, NEGRO), (porque(d), fR, NEGRO)]
+        n = max(len(c[0]) for c in cols)
+        for (lineas, font, color), (_, dx) in zip(cols, COLS):
+            for i, s in enumerate(lineas):
+                texto(x0 + dx, y + 9 + 10.6 * i, s, font, 8.6, color)
+                nuevos.append(fitz.Rect(x0 + dx, y + 1 + 10.6 * i, x0 + dx + font.text_length(s, fontsize=8.6), y + 11 + 10.6 * i))
+        y += 10.6 * n + 6
+        sh.draw_rect(fitz.Rect(x0, y - 2.5, 2062, y - 1.75))
+        sh.finish(fill=(0.81, 0.81, 0.81), color=None)
+    y += 6
+    notas = ["Fuerzas de la corrida del 30 nov (modelo R1.2), hoja de muros.",
+             "En R1.3 ya van el K2 de 50 (eje 17, junto a J) y el K9 de 55",
+             "(eje 16, junto a P): PA-14-1 queda de 0.50 m de tabique.",
+             "PA-Y14.25-1 es el muro de 7.5 cm del clóset."]
+    for s in notas:
+        texto(x0, y + 9, s, fR, 9.0, NEGRO)
+        nuevos.append(fitz.Rect(x0, y, x0 + fR.text_length(s, fontsize=9.0), y + 11))
+        y += 13
+
+
+def tabla_concreto():
+    global y, sh
+    n_l = sum(L_NUEVO.get(p, malos[p]["L"]) for p in NUEVOS)
+    tit = f"Muros de concreto nuevos en PA: {len(NUEVOS)} (≈ {n_l:.0f} m)"
+    texto(x0, y + 10.5, tit, fB, 10.5, NEGRO)
+    nuevos.append(fitz.Rect(x0, y, x0 + fB.text_length(tit, fontsize=10.5), y + 13))
+    y += 24
+    sh = page.new_shape()
+    ley = [("conc", "Muro de concreto nuevo, 15 cm, f'c 250 (pier de ETABS y largo)"),
+           ("tab", "Sigue de tabique: va sobre una dala con columna"),
+           ("amarillo", "Dala con la columna a la mitad (ya supuesta)")]
+    for tipo, s_ in ley:
+        if tipo == "conc":
+            sh.draw_rect(fitz.Rect(x0 + 2, y + 1.5, x0 + 29, y + 10.5))
+            sh.finish(color=AZUL, fill=FILL_C, width=1.2)
+        elif tipo == "tab":
+            B = fitz.Rect(x0 + 2, y - 1.5, x0 + 29, y + 12.5)
+            sh.draw_rect(B, radius=(2.25 / B.width, 2.25 / B.height))
+            sh.finish(color=GRIS_B, fill=(1, 1, 1), width=1.05)
+        else:
+            sh.draw_rect(fitz.Rect(x0 + 2, y - 1, x0 + 29, y + 13))
+            sh.finish(fill=AMAR, color=None, fill_opacity=0.55)
+            R = fitz.Rect(x0 + 8.5, y - 1.5, x0 + 22.5, y + 12.5)
+            sh.draw_rect(R)
+            sh.finish(color=AZUL, fill=(1, 1, 1), width=1.2, dashes="[2.2 1.6] 0")
+            sh.draw_line(R.tl, R.br)
+            sh.draw_line(R.tr, R.bl)
+            sh.finish(color=AZUL, width=0.7, closePath=False)
+        texto(x0 + 36, y + 9.5, s_, fR, 9.0, NEGRO)
+        nuevos.append(fitz.Rect(x0 + 36, y, x0 + 36 + fR.text_length(s_, fontsize=9.0), y + 11))
+        y += 19
+    y += 8
+    cols_x = [("Muro", 0), ("Dónde", 70), ("L m", 162), ("Hoy de tabique", 194), ("De concreto", 282)]
+    for s_, dx in cols_x:
+        texto(x0 + dx, y + 8.5, s_, fB, 8.25, GRIS_T)
+        nuevos.append(fitz.Rect(x0 + dx, y, x0 + dx + fB.text_length(s_, fontsize=8.25), y + 10))
+    y += 13
+    sh.draw_rect(fitz.Rect(x0, y, 2062, y + 0.75))
+    sh.finish(fill=(0.6, 0.6, 0.6), color=None)
+    y += 5
+
+    def renglon(pier, color, ultimo):
+        global y
+        d = malos[pier]
+        hoy = [f"{100 * d['ratio']:.0f}% ✗"] if d["vr"] else ["V_R = 0 ✗", "(en tensión)"]
+        if pier in SIGUEN:
+            con = "debe pasar *"
+        else:
+            con = f"{100 * d['vu'] / vr_concreto(d):.0f}% ✓"
+        lpz = L_NUEVO.get(pier, d["L"])
+        cols = [([pier], fB, color), (list(DONDE[pier]), fR, NEGRO), ([f"{lpz:.2f}"], fR, NEGRO),
+                (hoy, fR, NEGRO), ([con], fB if pier not in SIGUEN else fR, NEGRO)]
+        n = max(len(c[0]) for c in cols)
+        for (lineas, font, col), (_, dx) in zip(cols, cols_x):
+            for i, s_ in enumerate(lineas):
+                texto(x0 + dx, y + 9 + 10.6 * i, s_, font, 8.6, col)
+                nuevos.append(fitz.Rect(x0 + dx, y + 1 + 10.6 * i, x0 + dx + font.text_length(s_, fontsize=8.6), y + 11 + 10.6 * i))
+        y += 10.6 * n + 6
+        if not ultimo:
+            sh.draw_rect(fitz.Rect(x0, y - 2.5, 2062, y - 1.75))
+            sh.finish(fill=(0.81, 0.81, 0.81), color=None)
+
+    for k, pier in enumerate(NUEVOS):
+        renglon(pier, AZ_TXT, k == len(NUEVOS) - 1)
+    y += 8
+    sub = "Siguen de tabique (sobre las dalas con columna)"
+    texto(x0, y + 9, sub, fB, 9.0, NEGRO)
+    nuevos.append(fitz.Rect(x0, y, x0 + fB.text_length(sub, fontsize=9.0), y + 11))
+    y += 15
+    sh.draw_rect(fitz.Rect(x0, y, 2062, y + 0.75))
+    sh.finish(fill=(0.6, 0.6, 0.6), color=None)
+    y += 5
+    for k, pier in enumerate(SIGUEN):
+        renglon(pier, GRIS_TT, k == len(SIGUEN) - 1)
+    y += 8
+    gmin = min(grav_pct[p] for p in SIGUEN)
+    gmax = max(grav_pct[p] for p in SIGUEN)
+    peor = max(NUEVOS, key=lambda p: malos[p]["vu"] / vr_concreto(malos[p]))
+    rp = malos[peor]["vu"] / vr_concreto(malos[peor])
+    notas = [f"* Hoy entre {gmin:.0f}% y {gmax:.0f}% de su V_u viene de la dala; con la columna eso se",
+             "  cae. Confírmalo en la corrida.",
+             f"De concreto: NTC-C 6.5.5.3.3 con el V_u de la corrida del 30 nov. El más justo es {peor}",
+             f"({100 * rp:.0f}%). Al correrlo el V_u sube (el concreto es más rígido), pero aguanta",
+             f"{1 / rp:.0f} veces o más lo de hoy.",
+             "PA-14-1: los 0.50 m de tabique que quedan junto al K2 de 50 (R1.3).",
+             "PA-Y14.25-1: si es el muro de 7.5 cm del clóset, mejor sácalo del modelo.",
+             f"Pesan ≈ {n_l * 2.75 * 0.15 * (2.44 - 1.80):.0f} t más que de tabique (2.44 contra 1.80 t/m³ del modelo)."]
+    for s_ in notas:
+        texto(x0, y + 9, s_, fR, 9.0, NEGRO)
+        nuevos.append(fitz.Rect(x0, y, x0 + fR.text_length(s_, fontsize=9.0), y + 11))
+        y += 13
+
+
+x0, y = 1648.0, 668.0
+sh = page.new_shape()
+if CONC:
+    tabla_concreto()
+else:
+    tabla_no_pasan()
 sh.commit()
 assert y < 1675, y
 assert max(R.x1 for R in nuevos) < 2070, max(R.x1 for R in nuevos)
