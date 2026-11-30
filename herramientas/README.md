@@ -25,3 +25,10 @@ Instalación: `pip install ezdxf pymupdf pillow`.
 El DXF con castillos (del que sale `001_PLANO_CROCHA_R1.1.pdf`) ya no está en `entregables/`: se saca con `git show 063f85b:entregables/001_PLANO_CROCHA_R1.1.dxf`.
 
 Orden para rehacer el DXF: `quitar_ejes_sin_muro.py` → `agregar_ejes_auxiliares.py` → `renombrar_ejes.py`. Para la hoja 1 de piers: `piers_h1_plantas.py` (sale directo del DXF).
+
+## Modelo ETABS
+
+| Script | Para qué |
+|---|---|
+| `e2k.py` | Lee un .e2k (puntos, muros, columnas, asignaciones) y deja editarlo sin tocar lo demás. Guarda con saltos de línea de Windows. |
+| `e2k_cambios_r12.py R1.1.e2k R1.2.e2k` | R1.2: castillos de los planos (quita la mochetilla de 0.10, extremos de castillos de concreto de PB a la medida, castillos de concreto de PA con su pier, K8, fuera las columnas K1 dentro de concreto). |
