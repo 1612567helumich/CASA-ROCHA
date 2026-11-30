@@ -159,7 +159,6 @@ $ REBAR DEFINITIONS
   REBARDEFINITION  "40"  AREA  0.0012566 DIA  0.04 
   REBARDEFINITION  "50"  AREA  0.0019635 DIA  0.05 
   REBARDEFINITION  "1/4"  AREA  3.2E-05 DIA  0.0064 
-  REBARDEFINITION  "5/16"  AREA  4.9E-05 DIA  0.0079 
 
 $ FRAME SECTIONS
   FRAMESECTION  "W14X500"  MATERIAL "A992Fy50"  SHAPE "W14X500"  FILE "AISC15"  
@@ -360,7 +359,7 @@ $ CONCRETE SECTIONS
   CONCRETESECTION  "TRABE 15X35"  LONGBARMATERIAL "Fy=4200"  CONFINEBARMATERIAL "Fy=4200"  TYPE "Beam"  COVERTOP 0.03 COVERBOTTOM 0.03 ATI 0 ABI 0 ATJ 0 ABJ 0 
   CONCRETESECTION  "VIGA 20X30 CM"  LONGBARMATERIAL "Fy=4200"  CONFINEBARMATERIAL "Fy=4200"  TYPE "Beam"  COVERTOP 0.03 COVERBOTTOM 0.03 ATI 0 ABI 0 ATJ 0 ABJ 0 
   CONCRETESECTION  "columna 30x35 cm"  LONGBARMATERIAL "Fy=4200"  CONFINEBARMATERIAL "Fy=4200"  TYPE "Column"  PATTERN "R-3-3"  TRANSREINF "TIES"  DESIGNCHECK "CHECK"  COVER 0.03 LONGBARAREA 0.000127 CONFINEBARAREA 7.1E-05 CONFINEBARSPACING 0.15 NUMCONFINEBARS3 3 NUMCONFINEBARS2 3 
-  CONCRETESECTION  "001_K-15x15"  LONGBARMATERIAL "ARMEX fy=5000"  CONFINEBARMATERIAL "Fy=4200"  TYPE "Column"  PATTERN "R-2-2"  TRANSREINF "TIES"  DESIGNCHECK "DESIGN"  COVER 0.025 LONGBARAREA 4.9E-05 CONFINEBARAREA 3.2E-05 CONFINEBARSPACING 0.15 NUMCONFINEBARS3 2 NUMCONFINEBARS2 2 
+  CONCRETESECTION  "001_K-15x15"  LONGBARMATERIAL "ARMEX fy=5000"  CONFINEBARMATERIAL "Fy=4200"  TYPE "Column"  PATTERN "R-2-2"  TRANSREINF "TIES"  DESIGNCHECK "DESIGN"  COVER 0.025 LONGBARAREA 7.1E-05 CONFINEBARAREA 3.2E-05 CONFINEBARSPACING 0.15 NUMCONFINEBARS3 2 NUMCONFINEBARS2 2 
   CONCRETESECTION  "002_D-15x20"  LONGBARMATERIAL "Fy=4200"  CONFINEBARMATERIAL "Fy=4200"  TYPE "Beam"  COVERTOP 0.03 COVERBOTTOM 0.03 ATI 0 ABI 0 ATJ 0 ABJ 0 
   CONCRETESECTION  "002_D-15x30"  LONGBARMATERIAL "Fy=4200"  CONFINEBARMATERIAL "Fy=4200"  TYPE "Beam"  COVERTOP 0.03 COVERBOTTOM 0.03 ATI 0 ABI 0 ATJ 0 ABJ 0 
   CONCRETESECTION  "NP-15x30"  LONGBARMATERIAL "Fy=4200"  CONFINEBARMATERIAL "Fy=4200"  TYPE "Beam"  COVERTOP 0.03 COVERBOTTOM 0.03 ATI 0 ABI 0 ATJ 0 ABJ 0 
@@ -514,7 +513,7 @@ $ POINT COORDINATES
   POINT "48"  4.327 2.921 
   POINT "50"  4.327 5.946 
   POINT "52"  4.327 7.871 
-  POINT "53"  4.247 14.021 
+  POINT "53"  4.327 14.021
   POINT "54"  4.426 17.446 
   POINT "55"  4.426 19.447 
   POINT "56"  4.426 21.446 
@@ -4411,9 +4410,10 @@ R1.1 (17/11/2026): para que pasen compresión de muro sobre viga (NTC-M 4.1.18.2
 R1.1 (17/11/2026): NP-21 (eje 4.33: B50091_2, B50091_3, B50091_4) de NP-35x30 a NP-40x30, igual que NP-24. Macizo extra 0.248 m2: 'LR-30 NP equiv' de 1666.54 a 1670.18 kg/m3 = 333.9 kg/m2. Falta correr ETABS.
 R1.1 (23/11/2026): vano de PA en el eje 6 (entre G y J) recorrido 10 cm para alinearlo con el ventanal de PB: arranca en x = 6.372 (antes 6.272). El muro de PA sobre el K5 pasa de 35 a 45 cm (continuidad 100%); se mueven con el vano el castillo C10018, la dala de cerramiento B50105 y la dala del dintel B90001. Hay que correr de nuevo.
 R1.2 (30/11/2026): castillos de los planos. Castillos de concreto de PA (K2 a K8) como muros de concreto con pier propio; los K1 que quedaban dentro de muros de concreto se quitan; sin puntos sueltos (apoyo del punto 500 y 4 puntos de usuario fuera); tinacos sobre la dala del eje 12 de azotea (B50127_9 partida en x = 7.00 y 8.25).
-R1.2 (30/11/2026): castillo K1 '001_K-15x15' en modo diseño (DESIGNCHECK "DESIGN"): ETABS calcula el acero requerido, las varillas no quedan fijas. Material de referencia ARMEX fy=5000; se agrega la varilla '5/16' (0.49 cm2) a la tabla de varillas para que exista el área de la sección. Código de diseño del modelo: ACI 318-19 (la revisión con NTC 2023 va aparte).
+R1.2 (30/11/2026): castillo K1 '001_K-15x15' en modo diseño (DESIGNCHECK "DESIGN"): ETABS calcula el acero requerido, las varillas no quedan fijas. Material de referencia ARMEX fy=5000; varilla de referencia 3/8 de la tabla original (en modo diseño solo acomoda el armado). Código de diseño del modelo: ACI 318-19 (la revisión con NTC 2023 va aparte).
 R1.2 (30/11/2026): losa de azotea F4 (baño izquierdo de PA) de la dala del cerramiento B50124 (y = 16.296) a la del eje 12 (y = 17.446); la franja del vano (y = 15.846 a 16.296) queda sin losa y se quita el hueco A3 con sus 4 puntos. Así la malla coincide con la losa y ya no sale el aviso "Check meshing, At N+6.00 area F4 (17.18% Increment)". Losa quitada sobre las dalas: 0.53 m2 (unos 0.33 t de carga muerta).
 R1.0 (30/11/2026): versión 1.0 del modelo, archivo 001_PLANO_CROCHA_R1.0.e2k. Es el R1.2 de trabajo: castillos de los planos, K1 en modo diseño y losa F4 de azotea sin hueco.
+R1.0 (30/11/2026): punto 53 de regreso a x = 4.327 (y = 14.021). En el R1.2 se había recorrido a 4.247 y dejaba chuecas la dala B50091_5 de N+3.00 (eje x = 4.327), la VP B50140_10 de N+6.00 y las losas F80008 y F80032. El K1 del final del muro del lavado (C53) queda en el extremo del muro, a eje.
 R3.4 (08/11/2026): muros de concreto en planta baja. PB-6-1 (eje 6, de A a B, panel WC55) y PB-11-1 (eje 11, de E a J, paneles WC60 y WC61) cambian de 'Muro 15 cm' (tabique) a 'MuroConcreto15' (f'c 250 kg/cm2, 15 cm).
 R3.4: castillos C39 y C79 se conservan como frames dentro de sus piers; sin modificadores de rigidez en los muros de concreto.
 Geometry corrected against supplied 001_PLANO_CROCHA_R3.0.dxf: walls, door/window positions and shell elevations.
