@@ -105,7 +105,7 @@ font = fitz.Font(fontfile=FB)
 sh = p.new_shape()
 for a, b, cents, rad, pl, viejo in nuevos:
     sh.draw_line(a, b)
-    sh.finish(color=COL_EJE, width=0.6, dashes="[4.8 1.8 0.6 1.8] 0", lineCap=0)
+    sh.finish(color=COL_EJE, width=0.6, dashes="[4.8 1.8 0.6 1.8] 0", lineCap=0, closePath=False)
 for a, b, cents, rad, pl, viejo in nuevos:
     for cx, cy in cents:
         sh.draw_circle((cx, cy), rad)

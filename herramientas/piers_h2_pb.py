@@ -97,7 +97,7 @@ sh = page.new_shape()
 
 def linea(a, b, color, width, cap=0):
     sh.draw_line(a, b)
-    sh.finish(color=color, width=width, lineCap=cap)
+    sh.finish(color=color, width=width, lineCap=cap, closePath=False)
 
 def texto(x, y, s, font, size, color, fname):
     page.insert_text((x, y), s, fontsize=size, fontname=fname, fontfile=FB if font is fB else FR, color=color)
