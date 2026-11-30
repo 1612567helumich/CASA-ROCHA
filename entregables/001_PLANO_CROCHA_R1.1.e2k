@@ -1,4 +1,4 @@
-$ File C:\003_L.A construct\001_CASAROCHA\005_ETABS\001_PLANO_CROCHA_R1.0.e2k  (R1.0, 30 nov 2026)
+$ File C:\003_L.A construct\001_CASAROCHA\005_ETABS\001_PLANO_CROCHA_R1.1.e2k  (R1.1, 30 nov 2026)
  
 $ PROGRAM INFORMATION
   PROGRAM  "ETABS"  VERSION "22.5.0"  
@@ -4413,7 +4413,7 @@ R1.2 (30/11/2026): castillos de los planos. Castillos de concreto de PA (K2 a K8
 R1.2 (30/11/2026): castillo K1 '001_K-15x15' en modo diseño (DESIGNCHECK "DESIGN"): ETABS calcula el acero requerido, las varillas no quedan fijas. Material de referencia ARMEX fy=5000; varilla de referencia 3/8 de la tabla original (en modo diseño solo acomoda el armado). Código de diseño del modelo: ACI 318-19 (la revisión con NTC 2023 va aparte).
 R1.2 (30/11/2026): losa de azotea F4 (baño izquierdo de PA) de la dala del cerramiento B50124 (y = 16.296) a la del eje 12 (y = 17.446); la franja del vano (y = 15.846 a 16.296) queda sin losa y se quita el hueco A3 con sus 4 puntos. Así la malla coincide con la losa y ya no sale el aviso "Check meshing, At N+6.00 area F4 (17.18% Increment)". Losa quitada sobre las dalas: 0.53 m2 (unos 0.33 t de carga muerta).
 R1.0 (30/11/2026): versión 1.0 del modelo, archivo 001_PLANO_CROCHA_R1.0.e2k. Es el R1.2 de trabajo: castillos de los planos, K1 en modo diseño y losa F4 de azotea sin hueco.
-R1.0 (30/11/2026): punto 53 de regreso a x = 4.327 (y = 14.021). En el R1.2 se había recorrido a 4.247 y dejaba chuecas la dala B50091_5 de N+3.00 (eje x = 4.327), la VP B50140_10 de N+6.00 y las losas F80008 y F80032. El K1 del final del muro del lavado (C53) queda en el extremo del muro, a eje.
+R1.1 (30/11/2026): archivo 001_PLANO_CROCHA_R1.1.e2k. Punto 53 de regreso a x = 4.327 (y = 14.021): en el R1.2 se había recorrido a 4.247 y dejaba chuecas la dala B50091_5 de N+3.00 (eje x = 4.327), la VP B50140_10 de N+6.00 y las losas F80008 y F80032; el K1 del final del muro del lavado (C53) queda en el extremo del muro, a eje. K1 con la varilla de referencia 3/8 de la tabla original.
 R3.4 (08/11/2026): muros de concreto en planta baja. PB-6-1 (eje 6, de A a B, panel WC55) y PB-11-1 (eje 11, de E a J, paneles WC60 y WC61) cambian de 'Muro 15 cm' (tabique) a 'MuroConcreto15' (f'c 250 kg/cm2, 15 cm).
 R3.4: castillos C39 y C79 se conservan como frames dentro de sus piers; sin modificadores de rigidez en los muros de concreto.
 Geometry corrected against supplied 001_PLANO_CROCHA_R3.0.dxf: walls, door/window positions and shell elevations.
