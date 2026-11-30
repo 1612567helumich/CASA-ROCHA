@@ -626,10 +626,6 @@ $ POINT COORDINATES
   POINT "565"  8.77544 15.472
   POINT "91014"  8.77544 15.772
   POINT "91015"  5.9984403 15.772
-  POINT "91016"  0.075 15.921
-  POINT "91017"  2.85 15.921
-  POINT "91018"  2.85 16.221
-  POINT "91019"  0.075 16.221
   POINT "91020"  5.422 15.397
   POINT "91021"  8.85 15.397
   POINT "572"  5.822 16.297
@@ -1322,10 +1318,9 @@ $ AREA CONNECTIVITIES
   AREA "F80031"  FLOOR  4  "54"  "56"  "105"  "101"  0  0  0  0  
   AREA "F80032"  FLOOR  12  "53"  "42"  "44"  "40"  "41"  "70"  "69"  "68"  "66"  "220"  "73"  "50"  0  0  0  0  0  0  0  0  0  0  0  0  
   AREA "F2"  FLOOR  4  "223"  "48"  "12"  "10"  0  0  0  0  
-  AREA "F4"  FLOOR  4  "40"  "41"  "22"  "21"  0  0  0  0  
+  AREA "F4"  FLOOR  4  "575"  "41"  "22"  "574"  0  0  0  0  
   AREA "A1"  AREA  4  "560"  "561"  "562"  "563"  0  0  0  0  
   AREA "A2"  AREA  4  "564"  "565"  "91014"  "91015"  0  0  0  0  
-  AREA "A3"  AREA  4  "91016"  "91017"  "91018"  "91019"  0  0  0  0  
 
 $ GROUPS
   GROUP "Contraventeo"  
@@ -3051,7 +3046,6 @@ $ LINE ASSIGNS
 $ AREA ASSIGNS
   AREAASSIGN  "A1"  "N+6.00"  OPENING "Yes"  
   AREAASSIGN  "A2"  "N+6.00"  OPENING "Yes"  
-  AREAASSIGN  "A3"  "N+6.00"  OPENING "Yes"  
   AREAASSIGN  "F80001"  "N+3.00"  SECTION "LR-30 NP"  DIAPH  "D1"  OBJMESHTYPE "AUTOMESH"  MESHAT "BEAMS"  MESHAT "WALLS"  MESHAT "GRIDS"  MAXMESHSIZE 0.3 ADDRESTRAINT "No"  CARDINALPOINT "TOP"  TRANSFORMSTIFFNESSFOROFFSETS "No"  
   AREAASSIGN  "F80003"  "N+3.00"  SECTION "LR-30 NP"  DIAPH  "D1"  OBJMESHTYPE "AUTOMESH"  MESHAT "BEAMS"  MESHAT "WALLS"  MESHAT "GRIDS"  MAXMESHSIZE 0.3 ADDRESTRAINT "No"  CARDINALPOINT "TOP"  TRANSFORMSTIFFNESSFOROFFSETS "No"  
   AREAASSIGN  "F80004"  "N+3.00"  SECTION "LR-30 NP"  DIAPH  "D1"  OBJMESHTYPE "AUTOMESH"  MESHAT "BEAMS"  MESHAT "WALLS"  MESHAT "GRIDS"  MAXMESHSIZE 0.3 ADDRESTRAINT "No"  CARDINALPOINT "TOP"  TRANSFORMSTIFFNESSFOROFFSETS "No"  
@@ -4418,6 +4412,7 @@ R1.1 (17/11/2026): NP-21 (eje 4.33: B50091_2, B50091_3, B50091_4) de NP-35x30 a 
 R1.1 (23/11/2026): vano de PA en el eje 6 (entre G y J) recorrido 10 cm para alinearlo con el ventanal de PB: arranca en x = 6.372 (antes 6.272). El muro de PA sobre el K5 pasa de 35 a 45 cm (continuidad 100%); se mueven con el vano el castillo C10018, la dala de cerramiento B50105 y la dala del dintel B90001. Hay que correr de nuevo.
 R1.2 (30/11/2026): castillos de los planos. Castillos de concreto de PA (K2 a K8) como muros de concreto con pier propio; los K1 que quedaban dentro de muros de concreto se quitan; sin puntos sueltos (apoyo del punto 500 y 4 puntos de usuario fuera); tinacos sobre la dala del eje 12 de azotea (B50127_9 partida en x = 7.00 y 8.25).
 R1.2 (30/11/2026): castillo K1 '001_K-15x15' en modo diseño (DESIGNCHECK "DESIGN"): ETABS calcula el acero requerido, las varillas no quedan fijas. Material de referencia ARMEX fy=5000; se agrega la varilla '5/16' (0.49 cm2) a la tabla de varillas para que exista el área de la sección. Código de diseño del modelo: ACI 318-19 (la revisión con NTC 2023 va aparte).
+R1.2 (30/11/2026): losa de azotea F4 (baño izquierdo de PA) de la dala del cerramiento B50124 (y = 16.296) a la del eje 12 (y = 17.446); la franja del vano (y = 15.846 a 16.296) queda sin losa y se quita el hueco A3 con sus 4 puntos. Así la malla coincide con la losa y ya no sale el aviso "Check meshing, At N+6.00 area F4 (17.18% Increment)". Losa quitada sobre las dalas: 0.53 m2 (unos 0.33 t de carga muerta).
 R3.4 (08/11/2026): muros de concreto en planta baja. PB-6-1 (eje 6, de A a B, panel WC55) y PB-11-1 (eje 11, de E a J, paneles WC60 y WC61) cambian de 'Muro 15 cm' (tabique) a 'MuroConcreto15' (f'c 250 kg/cm2, 15 cm).
 R3.4: castillos C39 y C79 se conservan como frames dentro de sus piers; sin modificadores de rigidez en los muros de concreto.
 Geometry corrected against supplied 001_PLANO_CROCHA_R3.0.dxf: walls, door/window positions and shell elevations.
