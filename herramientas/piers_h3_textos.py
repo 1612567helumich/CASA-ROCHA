@@ -14,7 +14,9 @@ CAMBIOS = [
     ("K4 · castillo 15 × 80 cm (4 pzas)", "K4 · castillo 15 × 80 cm (7 pzas)"),
     ("K3 · castillo 15 × 70 cm (9 pzas; en las S: 74, 78 y 84 cm)", "K3 · castillo 15 × 70 cm (6 pzas)"),
     ("Eje G: K5 + K6 de 85 + K3 de 84 · Eje B: K3 de 78 + K7 de 45 + K3 de 74.",
-     "Eje G: K5 de 60 + K6 de 85 (centrado en G) + K4 de 80 · Eje B: K4 de 80 + K7 de 45 + K4 de 80."),
+     "Eje E: K5 de 60 + K6 de 85 (centrado en E) + K4 de 80 · Eje C: K4 de 80 + K7 de 45 + K4 de 80."),
+    ("Muros en S (ejes G y B): cada castillo lleva su armado y se cuelan juntos, sin encimarse.",
+     "Muros en S (ejes E y C de PB): cada castillo lleva su armado y se cuelan juntos, sin encimarse."),
 ]
 
 src, dst = sys.argv[1], sys.argv[2]

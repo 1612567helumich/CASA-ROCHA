@@ -26,10 +26,10 @@ NARANJA, GRIS_D, AZUL = (0.77, 0.42, 0.24), (0.77, 0.77, 0.77), (0.11, 0.25, 0.5
 AZ_TXT, BURB, BURB_TXT, EJE = (0x1d / 255, 0x3f / 255, 0x8a / 255), (0.48, 0.53, 0.66), (0x33 / 255, 0x41 / 255, 0x5e / 255), (0.91, 0.91, 0.91)
 FILL_C, NEGRO_B, K1C = (0.91, 0.93, 0.96), (0.07, 0.07, 0.07), (0.17, 0.17, 0.17)
 
-# ---- ejes que llevan muro en PB (ejes_con_muro.py)
-EJES_V = {"L": 30.335, "A": 31.936, "B": 34.861, "E": 36.861, "G": 37.859, "H": 39.186, "J": 40.786}  # L: bano de afuera
-EJES_H = {"4": 198.956, "5": 199.556, "6": 200.558, "8": 203.560, "11": 209.057, "12": 211.056,
-          "14": 215.056, "15": 217.981}
+# ---- ejes de PB con los nombres del barrido (renombrar_ejes.py): A a G y 1 a 8
+EJES_V = {"A": 30.335, "B": 31.936, "C": 34.861, "D": 36.861, "E": 37.859, "F": 39.186, "G": 40.786}  # A: bano de afuera
+EJES_H = {"1": 198.956, "2": 199.556, "3": 200.558, "4": 203.560, "5": 209.057, "6": 211.056,
+          "7": 215.056, "8": 217.981}
 
 # ---- castillos de PB del DXF
 doc = ezdxf.readfile(DXF)
@@ -264,8 +264,8 @@ for k, yb, sec, ver, est, colk in FIL:
 texto(940.8, 187.4, "8 #4", fR, 9.0, NEG, "djr")
 texto(997.5, 187.4, "#3 @ 20", fR, 9.0, NEG, "djr")
 for yb, s in ((273.65, "Los castillos K2 a K7 van a escala: largo y espesor reales (15 cm; el K6, 25 cm)."),
-              (283.4, "Las S de los ejes G y B se cuelan juntas, a paño y sin escalones; el K6 va centrado"),
-              (293.15, "en el eje G. Concreto f'c = 250 kg/cm² en K2 a K7 y 200 en K1; f_y = 4 200 kg/cm²;"),
+              (283.4, "Las S de los ejes E y C se cuelan juntas, a paño y sin escalones; el K6 va centrado"),
+              (293.15, "en el eje E. Concreto f'c = 250 kg/cm² en K2 a K7 y 200 en K1; f_y = 4 200 kg/cm²;"),
               (302.9, "rec. libre 2.5 cm.")):
     texto(843.0, yb, s, fR, 8.2, GR5, "djr")
 

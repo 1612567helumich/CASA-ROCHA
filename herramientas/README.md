@@ -14,10 +14,13 @@ Instalación: `pip install ezdxf pymupdf pillow`.
 | `ejes_con_muro.py PLANO.dxf` | Qué ejes llevan muro en PB, PA y azotea (el eje pasa por el muro: cara a 0.03–0.08 m; una línea sola sobre el eje no cuenta). |
 | `quitar_ejes_sin_muro.py ENTRADA.dxf SALIDA.dxf` | Quita del DXF los ejes sin muro (línea y burbujas) por planta; en cortes, solo los que no tienen muro en ninguna planta. |
 | `piers_h1_quitar_ejes.py ENTRADA.pdf SALIDA.pdf` | Hoja 1 del PDF de piers: quita los mismos ejes (línea, burbujas y letras) sin tocar lo demás. |
-| `piers_h2_pb.py DXF_CASTILLOS.dxf PIERS_VIEJO.pdf datos/ SALIDA.pdf` | Hoja 2 del PDF de piers (PB, castillos con armado), con los castillos del DXF de castillos y solo ejes con muro. `datos/` trae muros, vanos y etiquetas de la hoja del 17 nov. |
+| `piers_h2_pb.py DXF_CASTILLOS.dxf PIERS_VIEJO.pdf datos/ SALIDA.pdf` | Hoja 2 del PDF de piers (PB, castillos con armado), con los castillos del DXF de castillos y los ejes de PB (A–G, 1–8). `datos/` trae muros, vanos y etiquetas de la hoja del 17 nov. |
 | `piers_h3_textos.py ENTRADA.pdf SALIDA.pdf` | Hoja 3 del PDF de piers: K3 6 pzas, K4 7 pzas y la nota de las S sin 74, 78 y 84. |
-| `agregar_ejes_auxiliares.py ENTRADA.dxf SALIDA.dxf` | Ejes donde hay muro y no hay eje: A' en PB (baño de afuera, 1.60 m a la izquierda de A) y A'' en PA (tendido, 2.00 m a la izquierda de A). |
-| `piers_h1_ejes_aux.py ENTRADA.pdf SALIDA.pdf` | Los mismos A' y A'' en la hoja 1 de piers. |
+| `agregar_ejes_auxiliares.py ENTRADA.dxf SALIDA.dxf` | Ejes propios donde hay muro y ningún eje cerca: baño de afuera (PB), tendido, lavado y baños (PA). |
+| `renombrar_ejes.py ENTRADA.dxf SALIDA.dxf tabla.json` | Nombres por barrido: números de abajo hacia arriba y letras de izquierda a derecha, primero PB, luego PA, luego azotea (sin I, O ni K). PB: A–G y 1–8; PA: H–R y 9–17; azotea: S–V y 18–22. |
+| `piers_h1_ejes.py ENTRADA.pdf tabla.json SALIDA.pdf` | Hoja 1 de piers: ejes propios y todos los nombres nuevos. |
 | `muros_pb.py PLANO.dxf` | Muros y vanos sobre cada eje sacados del DXF (para revisar). |
 
 El DXF con castillos (del que sale `001_PLANO_CROCHA_R1.1.pdf`) ya no está en `entregables/`: se saca con `git show 063f85b:entregables/001_PLANO_CROCHA_R1.1.dxf`.
+
+Orden para rehacer el DXF: `quitar_ejes_sin_muro.py` → `agregar_ejes_auxiliares.py` → `renombrar_ejes.py`. Para la hoja 1 de piers: `piers_h1_quitar_ejes.py` → `piers_h1_ejes.py`.
