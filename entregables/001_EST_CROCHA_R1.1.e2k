@@ -732,6 +732,7 @@ $ POINT COORDINATES
   POINT "91011"  -0.4 21.446 2.1 
   POINT "91012"  -0.4 21.446 0.9 
   POINT "91022"  8.225 17.446 0.9 
+  POINT "91023"  4.247 14.021 
 
 $ LINE CONNECTIVITIES
   LINE  "C4"  COLUMN  "316"  "316"  1
@@ -761,7 +762,7 @@ $ LINE CONNECTIVITIES
   LINE  "C47"  COLUMN  "52"  "52"  1
   LINE  "C48"  COLUMN  "48"  "48"  1
   LINE  "C50"  COLUMN  "50"  "50"  1
-  LINE  "C53"  COLUMN  "53"  "53"  1
+  LINE  "C53"  COLUMN  "91023"  "91023"  1
   LINE  "C54"  COLUMN  "54"  "54"  1
   LINE  "C55"  COLUMN  "55"  "55"  1
   LINE  "C56"  COLUMN  "56"  "56"  1
@@ -1250,7 +1251,7 @@ $ AREA CONNECTIVITIES
   AREA "WC160"  PANEL  4  "80044"  "104"  "97"  "88"  0  0  0  0  
   AREA "WC161"  PANEL  4  "19"  "32"  "32"  "19"  1  1  0  0  
   AREA "WC162"  PANEL  4  "32"  "42"  "42"  "32"  1  1  0  0  
-  AREA "WC163"  PANEL  4  "42"  "53"  "53"  "42"  1  1  0  0  
+  AREA "WC163"  PANEL  4  "42"  "91023"  "91023"  "42"  1  1  0  0  
   AREA "WC164"  PANEL  4  "492"  "493"  "493"  "492"  1  1  0  0  
   AREA "WC165"  PANEL  4  "21"  "31"  "31"  "21"  1  1  0  0  
   AREA "WC166"  PANEL  4  "31"  "40"  "40"  "31"  1  1  0  0  
@@ -4414,6 +4415,7 @@ R1.2 (30/11/2026): castillo K1 '001_K-15x15' en modo diseño (DESIGNCHECK "DESIG
 R1.2 (30/11/2026): losa de azotea F4 (baño izquierdo de PA) de la dala del cerramiento B50124 (y = 16.296) a la del eje 12 (y = 17.446); la franja del vano (y = 15.846 a 16.296) queda sin losa y se quita el hueco A3 con sus 4 puntos. Así la malla coincide con la losa y ya no sale el aviso "Check meshing, At N+6.00 area F4 (17.18% Increment)". Losa quitada sobre las dalas: 0.53 m2 (unos 0.33 t de carga muerta).
 R1.0 (30/11/2026): versión 1.0 del modelo. Es el R1.2 de trabajo: castillos de los planos, K1 en modo diseño y losa F4 de azotea sin hueco.
 R1.1 (30/11/2026): archivo 001_EST_CROCHA_R1.1.e2k. Punto 53 de regreso a x = 4.327 (y = 14.021): en el R1.2 se había recorrido a 4.247 y dejaba chuecas la dala B50091_5 de N+3.00 (eje x = 4.327), la VP B50140_10 de N+6.00 y las losas F80008 y F80032; el K1 del final del muro del lavado (C53) queda en el extremo del muro, a eje. K1 con la varilla de referencia 3/8 de la tabla original.
+R1.1 (30/11/2026): muro del lavado de PA (WC163, eje y = 14.021) hasta su extremo real x = 4.247 con punto propio 91023, y su K1 (C53) en ese extremo; el punto 53 se queda en x = 4.327 para la NP-20 de N+3.00, la VP de azotea y las losas, sin barras chuecas.
 R3.4 (08/11/2026): muros de concreto en planta baja. PB-6-1 (eje 6, de A a B, panel WC55) y PB-11-1 (eje 11, de E a J, paneles WC60 y WC61) cambian de 'Muro 15 cm' (tabique) a 'MuroConcreto15' (f'c 250 kg/cm2, 15 cm).
 R3.4: castillos C39 y C79 se conservan como frames dentro de sus piers; sin modificadores de rigidez en los muros de concreto.
 Geometry corrected against supplied 001_PLANO_CROCHA_R3.0.dxf: walls, door/window positions and shell elevations.
