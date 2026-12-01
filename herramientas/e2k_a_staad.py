@@ -1,0 +1,1149 @@
+"""Convierte el modelo de ETABS (.e2k) a STAAD.Pro (.std): geometría, mallado, materiales, secciones, desfases,
+apoyos, diafragmas, cargas, masa, espectros, torsión accidental, combinaciones y grupos.
+
+Ejes: STAAD X = x de ETABS, STAAD Y = z de ETABS (vertical, hacia arriba), STAAD Z = −y de ETABS.
+Unidades: METER MTON (las fuerzas de ETABS vienen en kgf y se dividen entre 1000).
+
+Malla (con nodos compartidos, como el automesh de ETABS):
+- Líneas de malla en planta = todas las x y todas las y de los puntos del modelo. Las que quedan a menos de
+  TOL_JUNTA se juntan en una sola (el punto se mueve ≤ TOL_JUNTA/2). Después se subdividen a ≤ H.
+- Alturas de malla = las z de los muros (0, 0.9, 2.1, 3.0, 3.9, 4.1, 5.1, 6.0) subdivididas a ≤ H.
+- Muros (PANEL): placas de 4 nodos en esa cuadrícula. Losas (FLOOR): celdas de la cuadrícula dentro del
+  polígono y fuera de los huecos. Vigas y columnas: se parten en cada línea de malla que cruzan.
+- Apoyos: empotrados todos los nodos en z = 0 (ETABS empotra la base con ADDRESTRAINT en los muros).
+- Diafragmas: SLAVE ZX por nivel con los nodos de las losas y los puntos con DIAPH; el maestro es el nodo
+  más cercano al centro de masa del nivel.
+- Vigas con CARDINALPT 8 (arriba al centro) bajan D/2 y con CARDINALPT 2 (abajo al centro) suben D/2
+  (MEMBER OFFSET), como ETABS.
+- Modificadores MMOD/WMOD de las secciones NP: material propio con densidad × WMOD.
+
+Cargas: un caso de STAAD por cada caso lineal de ETABS con cargas. Viento y sismo estático (automáticos de
+ETABS) se meten como fuerzas por nivel en el maestro del diafragma, con su momento de torsión, sacadas de
+la tabla Story Forces de la corrida de ETABS (JSON de story_forces_a_json.py).
+Masa (fuente de masa de ETABS: peso propio + patrones con su factor, solo lateral y concentrada en los
+pisos, LUMPATSTORIES): se calcula por nodo y lo que queda entre pisos se reparte al piso de arriba y al de
+abajo en proporción a la altura (lo que va a la base se pierde, igual que en ETABS). Va como JOINT LOAD FX y
+FZ en cada caso de espectro.
+Espectros: SPECTRUM CQC con la función de ETABS (remuestreada) y su factor.
+Torsión accidental de los espectros (ECCENRATIOTYPICAL): casos estáticos aparte con el momento por piso
+que dio ETABS (~Static±Ecc menos ~Static de la tabla Story Forces).
+Combinaciones lineales de ETABS aplanadas, con sus signos. Las que llevan espectro salen doble: +ECC y −ECC
+(la torsión accidental con el signo de cada espectro, y al revés).
+
+Uso: python3 e2k_a_staad.py MODELO.e2k SALIDA.std [--fuerzas story_forces.json] [--reporte reporte.json]
+"""
+import argparse
+import json
+import math
+import re
+from collections import OrderedDict, defaultdict
+
+H = 0.5            # tamaño máximo de elemento (m)
+TOL_JUNTA = 0.04   # líneas de malla a menos de esto se juntan (m); el punto se mueve ≤ 1.25·TOL_JUNTA
+
+
+# ======================================================================= lectura del e2k
+def q(s):
+    return re.findall(r'"([^"]*)"', s)
+
+
+class E2K:
+    def __init__(self, path):
+        self.L = []
+        for b in open(path, "rb").read().replace(b"\r", b"").split(b"\n"):
+            try:  # ETABS escribe UTF-8; las notas viejas del final vienen en latin-1
+                self.L.append(b.decode("utf-8").strip())
+            except UnicodeDecodeError:
+                self.L.append(b.decode("latin-1").strip())
+        sec = None
+        self.sec_of = []
+        for l in self.L:
+            if l.startswith("$ "):
+                sec = l[2:].strip()
+            self.sec_of.append(sec)
+        self.stories = []
+        self.pts, self.lns, self.areas = {}, {}, {}
+        self.lasg, self.aasg = defaultdict(dict), defaultdict(dict)
+        self.pasg = defaultdict(dict)
+        self.framesec, self.shellprop, self.mat = {}, {}, defaultdict(dict)
+        self.patterns, self.cases, self.funcs, self.combos = OrderedDict(), OrderedDict(), defaultdict(list), OrderedDict()
+        self.seismic = {}
+        self.ptload, self.lnload, self.arload = [], [], []
+        self.groups = defaultdict(list)
+        self.mass = {"loads": [], "elements": True, "lateral": True, "vertical": False, "lump": True}
+        for i, s in enumerate(self.L):
+            sec = self.sec_of[i]
+            if sec and sec.startswith("STORIES") and s.startswith("STORY "):
+                n = q(s)[0]
+                mh = re.search(r"HEIGHT\s+([\d.Ee+-]+)", s)
+                me = re.search(r"ELEV\s+([\d.Ee+-]+)", s)
+                self.stories.append((n, float(mh.group(1)) if mh else None, float(me.group(1)) if me else None))
+            elif sec == "POINT COORDINATES" and s.startswith("POINT "):
+                t = s.split()
+                self.pts[q(s)[0]] = (float(t[2]), float(t[3]), float(t[4]) if len(t) > 4 else 0.0)
+            elif sec == "LINE CONNECTIVITIES" and s.startswith("LINE "):
+                mm = re.match(r'LINE\s+"([^"]+)"\s+(\w+)\s+"([^"]+)"\s+"([^"]+)"\s+(\d+)', s)
+                self.lns[mm.group(1)] = (mm.group(2), mm.group(3), mm.group(4), int(mm.group(5)))
+            elif sec == "AREA CONNECTIVITIES" and s.startswith("AREA "):
+                mm = re.match(r'AREA\s+"([^"]+)"\s+(\w+)\s+(\d+)\s+(.*)', s)
+                k = int(mm.group(3))
+                names = re.findall(r'"([^"]+)"', mm.group(4))[:k]
+                rest = re.sub(r'"[^"]+"', "", mm.group(4)).split()
+                self.areas[mm.group(1)] = (mm.group(2), names, [int(o) for o in rest[:k]])
+            elif s.startswith("LINEASSIGN"):
+                n, st = q(s)[:2]
+                d = self.lasg[(n, st)]
+                for key in ("SECTION", "PIER"):
+                    mm = re.search(r"\b" + key + r'\s+"([^"]+)"', s)
+                    if mm:
+                        d[key] = mm.group(1)
+                mm = re.search(r"CARDINALPT\s+(\d+)", s)
+                if mm:
+                    d["CARDINALPT"] = int(mm.group(1))
+                for bad in ("ANG", "RELEASE", "PROPMODIFIERS", "LENGTHOFFI", "SPRING", "OFFSETX", "OFFSETYI"):
+                    assert re.search(r"\b" + bad + r"\b", s) is None, ("sin soporte", s)
+            elif s.startswith("AREAASSIGN"):
+                n, st = q(s)[:2]
+                d = self.aasg[(n, st)]
+                for key in ("SECTION", "PIER", "DIAPH"):
+                    mm = re.search(r"\b" + key + r'\s+"([^"]+)"', s)
+                    if mm:
+                        d[key] = mm.group(1)
+                if re.search(r'OPENING\s+"Yes"', s):
+                    d["OPENING"] = True
+                mm = re.search(r'TRANSFORMSTIFFNESSFOROFFSETS\s+"(\w+)"', s)
+                if mm and mm.group(1) != "No":
+                    d["OFFSET_RIGIDO"] = True
+            elif s.startswith("POINTASSIGN"):
+                n, st = q(s)[:2]
+                mm = re.search(r'RESTRAINT\s+"([^"]+)"', s)
+                if mm:
+                    self.pasg[(n, st)]["RESTRAINT"] = mm.group(1)
+                mm = re.search(r'DIAPH\s+"([^"]+)"', s)
+                if mm:
+                    self.pasg[(n, st)]["DIAPH"] = mm.group(1)
+                assert "SPRING" not in s and "MASS" not in s, s
+            elif sec == "FRAME SECTIONS" and s.startswith("FRAMESECTION"):
+                n = q(s)[0]
+                d = self.framesec.setdefault(n, {"MMOD": 1.0, "WMOD": 1.0})
+                mm = re.search(r'\bMATERIAL\s+"([^"]+)"', s)
+                if mm:
+                    d["MAT"] = mm.group(1)
+                mm = re.search(r'\bSHAPE\s+"([^"]+)"', s)
+                if mm:
+                    d["SHAPE"] = mm.group(1)
+                for key in ("D", "B", "MMOD", "WMOD", "AMOD", "A2MOD", "A3MOD", "JMOD", "I2MOD", "I3MOD"):
+                    mm = re.search(r"\b" + key + r"\s+([\d.Ee+-]+)", s)
+                    if mm:
+                        d[key] = float(mm.group(1))
+            elif s.startswith("SHELLPROP"):
+                n = q(s)[0]
+                d = self.shellprop.setdefault(n, {})
+                for key in ("PROPTYPE", "MATERIAL", "MODELINGTYPE"):
+                    mm = re.search(r"\b" + key + r'\s+"([^"]+)"', s)
+                    if mm:
+                        d[key] = mm.group(1)
+                mm = re.search(r"(?:SLABTHICKNESS|WALLTHICKNESS)\s+([\d.Ee+-]+)", s)
+                if mm:
+                    d["T"] = float(mm.group(1))
+                if "F11MOD" in s or "M11MOD" in s:
+                    d["MODS"] = s
+            elif sec == "MATERIAL PROPERTIES" and s.startswith("MATERIAL "):
+                n = q(s)[0]
+                d = self.mat[n]
+                for key, pat in (("W", r"WEIGHTPERVOLUME\s+([\d.Ee+-]+)"), ("E", r"\bE\s+([\d.Ee+-]+)"),
+                                 ("U", r"\bU\s+([\d.Ee+-]+)"), ("A", r"\bA\s+([\d.Ee+-]+)"),
+                                 ("FC", r"\bFC\s+([\d.Ee+-]+)"), ("FM", r"\bFM\s+([\d.Ee+-]+)")):
+                    mm = re.search(pat, s)
+                    if mm:
+                        d[key] = float(mm.group(1))
+                mm = re.search(r'\bTYPE\s+"([^"]+)"', s)
+                if mm:
+                    d["TYPE"] = mm.group(1)
+            elif s.startswith("LOADPATTERN"):
+                n = q(s)[0]
+                mm = re.search(r'\bTYPE\s+"([^"]+)"\s+SELFWEIGHT\s+([\d.Ee+-]+)', s)
+                self.patterns[n] = {"type": mm.group(1), "sw": float(mm.group(2))}
+            elif s.startswith("SEISMIC "):
+                mm = re.search(r'DIR\s+"([^"]+)"', s)
+                self.seismic[q(s)[0]] = mm.group(1).split() if mm else ["X"]
+            elif s.startswith("POINTLOAD"):
+                p, st = q(s)[:2]
+                lc = re.search(r'\bLC\s+"([^"]+)"', s).group(1)
+                assert re.search(r'\bTYPE\s+"FORCE"', s), s
+                fz = {k: float(v) for k, v in re.findall(r"\b(FX|FY|FZ|MX|MY|MZ)\s+([\d.Ee+-]+)", s)}
+                self.ptload.append((p, st, lc, fz))
+            elif s.startswith("LINELOAD"):
+                n, st = q(s)[:2]
+                tp = re.search(r'\bTYPE\s+"(\w+)"', s).group(1)
+                dr = re.search(r'\bDIR\s+"(\w+)"', s).group(1)
+                lc = re.search(r'\bLC\s+"([^"]+)"', s).group(1)
+                vals = {k: float(v) for k, v in re.findall(r"\b(FVAL|FSTART|FEND|RDSTART|RDEND|DSTART|DEND)\s+([\d.Ee+-]+)", s)}
+                self.lnload.append((n, st, tp, dr, lc, vals))
+            elif s.startswith(("AREALOAD", "SHELLLOAD")):
+                n, st = q(s)[:2]
+                tp = re.search(r'\bTYPE\s+"(\w+)"', s).group(1)
+                dr = re.search(r'\bDIR\s+"(\w+)"', s).group(1)
+                lc = re.search(r'\bLC\s+"([^"]+)"', s).group(1)
+                v = float(re.search(r"FVAL\s+([\d.Ee+-]+)", s).group(1))
+                self.arload.append((n, st, tp, dr, lc, v))
+            elif s.startswith("LOADCASE"):
+                n = q(s)[0]
+                d = self.cases.setdefault(n, {"pats": []})
+                mm = re.search(r'\bTYPE\s+"([^"]+)"', s)
+                if mm:
+                    d["type"] = mm.group(1)
+                mm = re.search(r'LOADPAT\s+"([^"]+)"\s+SF\s+([\d.Ee+-]+)', s)
+                if mm:
+                    d["pats"].append((mm.group(1), float(mm.group(2))))
+                mm = re.search(r'ACCEL\s+"(\w+)"\s+FUNC\s+"([^"]+)"\s+SF\s+([\d.Ee+-]+)', s)
+                if mm:
+                    assert "accel" not in d, ("espectro con dos direcciones", n)
+                    d["accel"] = (mm.group(1), mm.group(2), float(mm.group(3)))
+                mm = re.search(r"CONSTDAMP\s+([\d.Ee+-]+)", s)
+                if mm:
+                    d["damp"] = float(mm.group(1))
+                mm = re.search(r"MAXMODES\s+(\d+)", s)
+                if mm:
+                    d["modes"] = int(mm.group(1))
+                mm = re.search(r"ECCENRATIOTYPICAL\s+([\d.Ee+-]+)", s)
+                if mm:
+                    d["ecc"] = float(mm.group(1))
+                mm = re.search(r'MODALCOMBO\s+"([^"]+)"', s)
+                if mm:
+                    d["modalcombo"] = mm.group(1)
+            elif s.startswith("FUNCTION") and "TIMEVAL" in s:
+                n = q(s)[0]
+                vals = [float(v) for v in re.search(r'TIMEVAL\s+"([^"]+)"', s).group(1).split()]
+                self.funcs[n] += list(zip(vals[0::2], vals[1::2]))
+            elif s.startswith("COMBO "):
+                n = q(s)[0]
+                d = self.combos.setdefault(n, {"type": None, "items": []})
+                mm = re.match(r'COMBO\s+"[^"]+"\s+TYPE\s+"([^"]+)"', s)
+                if mm:
+                    d["type"] = mm.group(1)
+                mm = re.search(r'(LOADCASE|LOADCOMBO)\s+"([^"]+)"\s+SF\s+([\d.Ee+-]+)', s)
+                if mm:
+                    d["items"].append((mm.group(1), mm.group(2), float(mm.group(3))))
+            elif s.startswith("GROUP ") and len(q(s)) >= 3:
+                g, n, st = q(s)[:3]
+                kind = re.match(r'GROUP\s+"[^"]+"\s+(\w+)', s).group(1)
+                self.groups[g].append((kind, n, st))
+            elif s.startswith("MASSSOURCELOAD"):
+                t = q(s)
+                self.mass["loads"].append((t[1], float(s.split()[-1])))
+            elif s.startswith("MASSSOURCE "):
+                self.mass["elements"] = 'INCLUDEELEMENTS "Yes"' in s
+                self.mass["lateral"] = 'INCLUDELATERALMASS "Yes"' in s
+                self.mass["vertical"] = 'INCLUDEVERTICALMASS "Yes"' in s
+                self.mass["lump"] = 'LUMPATSTORIES "Yes"' in s
+        # elevaciones de los pisos (la base trae ELEV; los demás, altura sobre el de abajo)
+        self.elev = {}
+        z = None
+        for n, h, e in reversed(self.stories):
+            z = e if e is not None else z + h
+            self.elev[n] = z
+        orden = [n for n, h, e in reversed(self.stories)]
+        self.below = dict(zip(orden[1:], orden))
+
+    def z(self, p, story, off):
+        st = story
+        for _ in range(off):
+            st = self.below[st]
+        return self.elev[st] - self.pts[p][2]
+
+
+# ======================================================================= utilidades
+def juntar(vals, tol, span_max=None):
+    """Junta valores que quedan a menos de tol (en cadena). Si una cadena abarca más de span_max se parte en su
+    hueco más grande. El representante es el valor del grupo más cercano a la mitad del grupo (prefiere los
+    redondos a mm). Devuelve {valor: representante} y los grupos de más de un valor."""
+    span_max = 1.25 * tol if span_max is None else span_max
+    vals = sorted(set(vals))
+    cadenas, act = [], [vals[0]]
+    for v in vals[1:]:
+        if v - act[-1] < tol:
+            act.append(v)
+        else:
+            cadenas.append(act)
+            act = [v]
+    cadenas.append(act)
+    grupos = []
+    while cadenas:
+        g = cadenas.pop()
+        if len(g) > 1 and g[-1] - g[0] > span_max:
+            i = max(range(len(g) - 1), key=lambda k: g[k + 1] - g[k])
+            cadenas += [g[:i + 1], g[i + 1:]]
+        else:
+            grupos.append(g)
+    grupos.sort()
+    rep = {}
+    for g in grupos:
+        mid = (g[0] + g[-1]) / 2
+        r = min(g, key=lambda v: (round(abs(v - mid), 4), abs(v * 1000 - round(v * 1000)) > 1e-6))
+        for v in g:
+            rep[v] = r
+    return rep, [g for g in grupos if len(g) > 1]
+
+
+def refinar(lineas, h):
+    out = [lineas[0]]
+    for a, b in zip(lineas, lineas[1:]):
+        n = max(1, math.ceil((b - a) / h - 1e-9))
+        for k in range(1, n + 1):
+            out.append(round(a + (b - a) * k / n, 5))
+    return out
+
+
+def dentro(x, y, poly):
+    c = False
+    n = len(poly)
+    for i in range(n):
+        x1, y1 = poly[i]
+        x2, y2 = poly[(i + 1) % n]
+        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+            c = not c
+    return c
+
+
+def rangos(nums):
+    nums = sorted(set(nums))
+    out, i = [], 0
+    while i < len(nums):
+        j = i
+        while j + 1 < len(nums) and nums[j + 1] == nums[j] + 1:
+            j += 1
+        if j - i >= 2:
+            out.append(f"{nums[i]} TO {nums[j]}")
+        else:
+            out += [str(v) for v in nums[i:j + 1]]
+        i = j + 1
+    return out
+
+
+def lista(nums, pref="", cola="", ancho=78):
+    """Lista de STAAD con rangos: renglones de ≤ ancho, con ' -' de continuación; pref al inicio, cola al final."""
+    lines, act = [], pref.rstrip()
+    for tk in rangos(nums):
+        if act and len(act) + 1 + len(tk) > ancho - 2:
+            lines.append(act + " -")
+            act = tk
+        else:
+            act = (act + " " + tk).strip()
+    if cola:
+        if len(act) + 1 + len(cola) > ancho:
+            lines.append(act + " -")
+            act = cola
+        else:
+            act = act + " " + cola
+    lines.append(act)
+    return lines
+
+
+def renglones(tokens, sep=" ", ancho=78):
+    """Junta tokens en renglones de ≤ ancho (para datos que STAAD separa con ';')."""
+    out, act = [], ""
+    for tk in tokens:
+        if act and len(act) + len(sep) + len(tk) > ancho:
+            out.append(act)
+            act = tk
+        else:
+            act = (act + sep + tk) if act else tk
+    if act:
+        out.append(act)
+    return out
+
+
+def f(v, nd=5):
+    s = f"{v:.{nd}f}".rstrip("0").rstrip(".")
+    return "0" if s in ("-0", "") else s
+
+
+def nombre_staad(s, pref="_", maxlen=24):
+    s = re.sub(r"[^A-Za-z0-9]+", "_", ascii(s)).strip("_").upper()
+    return (pref + s)[:maxlen]
+
+
+def ascii(s):
+    tr = str.maketrans("áéíóúÁÉÍÓÚñÑüÜ", "aeiouAEIOUnNuU")
+    return re.sub(r"[^A-Za-z0-9 .,+\-/=()#]", "", s.translate(tr))
+
+
+def remuestrear(datos):
+    """Función de espectro de ETABS -> ~80 pares (T, a) para STAAD, sin el periodo 0. Devuelve también el error
+    máximo relativo contra los puntos de ETABS."""
+    datos = sorted(datos)
+    T0, Tmax = datos[0][0], datos[-1][0]
+    Ts = [0.01 * i for i in range(0, 21)] + [0.2 + 0.05 * i for i in range(1, 17)] + \
+        [1.0 + 0.1 * i for i in range(1, 31)] + [4.0 + 0.5 * i for i in range(1, 13)]
+    Ts = sorted({round(t, 3) for t in Ts if T0 - 1e-9 <= t <= Tmax + 1e-9} | {T0, Tmax})
+
+    def interp(tab, t):
+        if t <= tab[0][0]:
+            return tab[0][1]
+        for (t0, a0), (t1, a1) in zip(tab, tab[1:]):
+            if t0 <= t <= t1:
+                return a0 + (a1 - a0) * (t - t0) / (t1 - t0) if t1 > t0 else a0
+        return tab[-1][1]
+
+    out = [(t, interp(datos, t)) for t in Ts if t > 0]   # STAAD: periodos > 0 (abajo del primero toma ese valor)
+    err = max(abs(interp(out, t) - a) / max(a, 1e-9) for t, a in datos if t >= out[0][0])
+    return out, err
+
+
+# ======================================================================= conversión
+def convertir(e2k_path, std_path, fuerzas_json=None):
+    m = E2K(e2k_path)
+    rep = {"avisos": []}
+    aviso = rep["avisos"].append
+
+    # ---------- objetos que existen (con asignación)
+    lineas = {}
+    for (n, st), d in m.lasg.items():
+        if n not in m.lns or "SECTION" not in d:
+            continue
+        tipo, p1, p2, off = m.lns[n]
+        lineas[(n, st)] = dict(tipo=tipo, p1=p1, p2=p2, off=off, sec=d["SECTION"], pier=d.get("PIER"),
+                               card=d.get("CARDINALPT", 10))
+    areas = {}
+    for (n, st), d in m.aasg.items():
+        if n not in m.areas:
+            continue
+        tipo, ps, offs = m.areas[n]
+        areas[(n, st)] = dict(tipo=tipo, ps=ps, offs=offs, sec=d.get("SECTION"), pier=d.get("PIER"),
+                              diaph=d.get("DIAPH"), opening=d.get("OPENING", False))
+        if d.get("OFFSET_RIGIDO"):
+            aviso(f"área {n} ({st}) con desfase de rigidez: en STAAD va en el plano de sus nodos")
+        if tipo not in ("PANEL", "FLOOR") and not d.get("OPENING"):
+            aviso(f"área {n} ({st}) tipo {tipo} sin equivalente: se omite")
+
+    # ---------- líneas de malla en planta (juntadas) y alturas
+    xs, ys, zs = set(), set(), set()
+    for (n, st), o in lineas.items():
+        for p, of in ((o["p1"], 0), (o["p2"], o["off"])):
+            xs.add(m.pts[p][0]); ys.add(m.pts[p][1]); zs.add(round(m.z(p, st, of), 4))
+    for (n, st), o in areas.items():
+        for p, of in zip(o["ps"], o["offs"]):
+            xs.add(m.pts[p][0]); ys.add(m.pts[p][1]); zs.add(round(m.z(p, st, of), 4))
+    for (p, st), d in m.pasg.items():
+        if p in m.pts and ("DIAPH" in d or "RESTRAINT" in d):
+            xs.add(m.pts[p][0]); ys.add(m.pts[p][1])
+    for p, st, lc, fz in m.ptload:
+        xs.add(m.pts[p][0]); ys.add(m.pts[p][1])
+    rx, gx = juntar(xs, TOL_JUNTA)
+    ry, gy = juntar(ys, TOL_JUNTA)
+    rep["x_juntadas"] = gx
+    rep["y_juntadas"] = gy
+    rep["movimiento_max_m"] = max([abs(v - r) for v, r in list(rx.items()) + list(ry.items())] or [0])
+    X = lambda v: rx[v]
+    Y = lambda v: ry[v]
+    XL = refinar(sorted(set(rx.values())), H)
+    YL = refinar(sorted(set(ry.values())), H)
+    ZL = refinar(sorted(zs), H)
+
+    def entre(lin, a, b):
+        lo, hi = min(a, b), max(a, b)
+        return [v for v in lin if lo - 1e-6 <= v <= hi + 1e-6]
+
+    def clave(x, y, z):
+        return (round(x, 4), round(y, 4), round(z, 4))
+
+    nodos = {}
+
+    def nodo(x, y, z):
+        k = clave(x, y, z)
+        nodos.setdefault(k, None)
+        return k
+
+    # ---------- placas de muros
+    placas = []
+    for (n, st), o in sorted(areas.items()):
+        if o["tipo"] != "PANEL":
+            continue
+        pts = [(X(m.pts[p][0]), Y(m.pts[p][1]), round(m.z(p, st, of), 4)) for p, of in zip(o["ps"], o["offs"])]
+        xs_ = sorted({p[0] for p in pts}); ys_ = sorted({p[1] for p in pts}); zs_ = sorted({p[2] for p in pts})
+        if len(pts) != 4 or len(zs_) != 2 or (len(xs_) == 1) == (len(ys_) == 1):
+            aviso(f"muro {n} ({st}) no es un rectángulo vertical tras juntar líneas: se omite")
+            continue
+        z0, z1 = zs_
+        if len(ys_) == 1:
+            c, s0, s1, ss = ys_[0], xs_[0], xs_[-1], XL
+            P = (lambda c: (lambda s, z: (s, c, z)))(c)
+        else:
+            c, s0, s1, ss = xs_[0], ys_[0], ys_[-1], YL
+            P = (lambda c: (lambda s, z: (c, s, z)))(c)
+        S = entre(ss, s0, s1)
+        Z = entre(ZL, z0, z1)
+        for a, b in zip(S, S[1:]):
+            for za, zb in zip(Z, Z[1:]):
+                ks = [nodo(*P(a, za)), nodo(*P(b, za)), nodo(*P(b, zb)), nodo(*P(a, zb))]
+                placas.append(dict(nodes=ks, sec=o["sec"], obj=n, st=st, pier=o["pier"], kind="muro"))
+
+    # ---------- placas de losas
+    huecos = defaultdict(list)
+    for (n, st), o in areas.items():
+        if o["opening"]:
+            huecos[st].append([(X(m.pts[p][0]), Y(m.pts[p][1])) for p in o["ps"]])
+    for (n, st), o in sorted(areas.items()):
+        if o["tipo"] != "FLOOR" or o["opening"]:
+            continue
+        z = round(m.elev[st], 4)
+        assert all(of == 0 and abs(m.pts[p][2]) < 1e-9 for p, of in zip(o["ps"], o["offs"])), ("losa inclinada", n)
+        poly = [(X(m.pts[p][0]), Y(m.pts[p][1])) for p in o["ps"]]
+        bx = entre(XL, min(p[0] for p in poly), max(p[0] for p in poly))
+        by = entre(YL, min(p[1] for p in poly), max(p[1] for p in poly))
+        n_el = 0
+        for xa, xb in zip(bx, bx[1:]):
+            for ya, yb in zip(by, by[1:]):
+                cx, cy = (xa + xb) / 2, (ya + yb) / 2
+                if not dentro(cx, cy, poly) or any(dentro(cx, cy, h) for h in huecos[st]):
+                    continue
+                ks = [nodo(xa, ya, z), nodo(xb, ya, z), nodo(xb, yb, z), nodo(xa, yb, z)]
+                placas.append(dict(nodes=ks, sec=o["sec"], obj=n, st=st, pier=None, kind="losa", diaph=o["diaph"]))
+                n_el += 1
+        if n_el == 0:
+            aviso(f"losa {n} ({st}) sin elementos")
+
+    # ---------- barras (vigas partidas en las líneas de malla, columnas en las alturas)
+    barras = []
+    for (n, st), o in sorted(lineas.items()):
+        p1, p2 = o["p1"], o["p2"]
+        A = (X(m.pts[p1][0]), Y(m.pts[p1][1]), round(m.z(p1, st, 0), 4))
+        B = (X(m.pts[p2][0]), Y(m.pts[p2][1]), round(m.z(p2, st, o["off"]), 4))
+        Ltot = math.dist(A, B)
+        if Ltot < 1e-6:
+            aviso(f"barra {n} ({st}) de largo cero tras juntar líneas: se omite")
+            continue
+        dx, dy, dz = (abs(A[i] - B[i]) > 1e-6 for i in range(3))
+        if dx and not dy and not dz:
+            cortes = [(v, A[1], A[2]) for v in entre(XL, A[0], B[0])]
+        elif dy and not dx and not dz:
+            cortes = [(A[0], v, A[2]) for v in entre(YL, A[1], B[1])]
+        elif dz and not dx and not dy:
+            cortes = [(A[0], A[1], v) for v in entre(ZL, A[2], B[2])]
+        else:
+            cortes = [A, B]
+            aviso(f"barra {n} ({st}) inclinada: no se parte")
+        cortes = sorted(set(cortes), key=lambda p: math.dist(A, p))
+        invertida = o["tipo"] == "COLUMN" and A[2] > B[2]   # columnas de abajo hacia arriba
+        if invertida:
+            cortes = cortes[::-1]
+            A, B = B, A
+        for a, b in zip(cortes, cortes[1:]):
+            barras.append(dict(a=nodo(*a), b=nodo(*b), sec=o["sec"], obj=n, st=st, tipo=o["tipo"], card=o["card"],
+                               pier=o["pier"], s0=math.dist(A, a), s1=math.dist(A, b), L=Ltot, invertida=invertida))
+
+    # ---------- numeración
+    orden = sorted(nodos, key=lambda k: (k[2], k[1], k[0]))
+    for i, k in enumerate(orden, 1):
+        nodos[k] = i
+    for i, b in enumerate(barras, 1):
+        b["id"] = i
+    assert len(barras) < 10000
+    nm = 10001
+    for pl in placas:
+        if pl["kind"] == "muro":
+            pl["id"] = nm
+            nm += 1
+    assert nm < 50001
+    nm = 50001
+    for pl in placas:
+        if pl["kind"] == "losa":
+            pl["id"] = nm
+            nm += 1
+    placa_id = {pl["id"]: pl for pl in placas}
+
+    def area_pl(pl):
+        P = pl["nodes"]
+        return math.dist(P[0], P[1]) * math.dist(P[1], P[2])
+
+    # ---------- revisión de la malla: nodos colgados en lados de placas o de barras, placas repetidas
+    por_linea = defaultdict(list)
+    for k in nodos:
+        por_linea[("x", k[1], k[2])].append(k[0])
+        por_linea[("y", k[0], k[2])].append(k[1])
+        por_linea[("z", k[0], k[1])].append(k[2])
+    for v in por_linea.values():
+        v.sort()
+    import bisect
+
+    def colgados(a, b):
+        for eje, i in (("x", 0), ("y", 1), ("z", 2)):
+            otros = [j for j in range(3) if j != i]
+            if all(abs(a[j] - b[j]) < 1e-9 for j in otros):
+                key = (eje,) + tuple(a[j] for j in otros)
+                lst = por_linea[key]
+                lo, hi = sorted((a[i], b[i]))
+                return bisect.bisect_right(lst, hi - 1e-6) - bisect.bisect_left(lst, lo + 1e-6)
+        return 0
+
+    n_colg = sum(colgados(pl["nodes"][i], pl["nodes"][(i + 1) % 4]) for pl in placas for i in range(4))
+    n_colg += sum(colgados(b["a"], b["b"]) for b in barras)
+    rep["nodos_colgados"] = n_colg
+    firmas = defaultdict(list)
+    for pl in placas:
+        firmas[frozenset(pl["nodes"])].append(pl["obj"])
+    rep["placas_repetidas"] = [v for v in firmas.values() if len(v) > 1]
+    asp = [max(math.dist(pl["nodes"][0], pl["nodes"][1]), math.dist(pl["nodes"][1], pl["nodes"][2])) /
+           min(math.dist(pl["nodes"][0], pl["nodes"][1]), math.dist(pl["nodes"][1], pl["nodes"][2])) for pl in placas]
+    rep["relacion_aspecto"] = dict(max=round(max(asp), 1), mayores_a_4=sum(a > 4 for a in asp),
+                                   mayores_a_10=sum(a > 10 for a in asp), total=len(asp))
+
+    # ---------- materiales y propiedades
+    mats = OrderedDict()
+    cortos = {"Concreto f'c=250kg/cm2. Clase 1A": "CONC250", "Concreto f'c=200kg/cm2. Clase 2": "CONC200",
+              "Tabique rojo recocido f'm=20kg/cm2": "TABIQUE",
+              "Concreto f'c=250kg/cm2. Clase 1A (LR-30 NP equiv)": "LR30NP",
+              "Concreto f'c=250kg/cm2. Clase 1A (LR-30 equiv)": "LR30"}
+
+    def mat_staad(nombre_etabs, wmod=1.0):
+        d = m.mat[nombre_etabs]
+        base = cortos.get(nombre_etabs) or nombre_staad(nombre_etabs, "", 12)
+        nombre = base if abs(wmod - 1) < 1e-9 else f"{base}_W{int(round(wmod * 1000)):03d}"
+        mats[nombre] = dict(E=d["E"] / 1000, U=d["U"], DEN=d["W"] / 1000 * wmod, A=d.get("A", 0),
+                            FC=d.get("FC"), TYPE=d.get("TYPE"), etabs=nombre_etabs, wmod=wmod)
+        return nombre
+
+    for b in barras:
+        fs = m.framesec[b["sec"]]
+        assert fs.get("SHAPE") == "Concrete Rectangular", (b["sec"], fs)
+        for k in ("AMOD", "A2MOD", "A3MOD", "JMOD", "I2MOD", "I3MOD"):
+            assert abs(fs.get(k, 1.0) - 1) < 1e-9, ("modificador de rigidez sin soporte", b["sec"], k)
+        if abs(fs["MMOD"] - fs["WMOD"]) > 1e-9:
+            aviso(f"{b['sec']}: MMOD {fs['MMOD']} distinto de WMOD {fs['WMOD']}; se usa WMOD para peso y masa")
+        b["mat"] = mat_staad(fs["MAT"], fs["WMOD"])
+        b["D"], b["B"] = fs["D"], fs["B"]
+    for pl in placas:
+        sp = m.shellprop[pl["sec"]]
+        if "MODS" in sp:
+            aviso(f"{pl['sec']} trae modificadores de rigidez de área que STAAD no toma en placas")
+        if sp.get("MODELINGTYPE") == "Membrane":
+            aviso(f"{pl['sec']} es membrana en ETABS; en STAAD va como placa completa")
+        pl["mat"] = mat_staad(sp["MATERIAL"])
+        pl["t"] = sp["T"]
+
+    # ---------- apoyos
+    apoyos = sorted(nodos[k] for k in nodos if abs(k[2]) < 1e-6)
+    for (p, st), d in m.pasg.items():
+        if d.get("RESTRAINT") not in (None, "No", "Yes", "UX UY UZ RX RY RZ"):
+            aviso(f"apoyo {p} con {d['RESTRAINT']}: en STAAD va empotrado")
+
+    # ---------- cargas por patrón (t, m; GY hacia abajo)
+    barras_de = defaultdict(list)
+    for b in barras:
+        barras_de[(b["obj"], b["st"])].append(b)
+    placas_de = defaultdict(list)
+    for pl in placas:
+        placas_de[(pl["obj"], pl["st"])].append(pl)
+    cargas = defaultdict(lambda: {"elem": defaultdict(list), "memb": [], "joint": defaultdict(float)})
+    for n, st, tp, dr, lc, v in m.arload:
+        assert tp == "UNIFF" and dr == "GRAV", (n, tp, dr)
+        if not placas_de[(n, st)]:
+            aviso(f"carga de área en {n} ({st}) sin placas")
+        for pl in placas_de[(n, st)]:
+            cargas[lc]["elem"][round(v / 1000, 6)].append(pl["id"])
+    for n, st, tp, dr, lc, vals in m.lnload:
+        assert dr == "GRAV", (n, dr)
+        subs = barras_de[(n, st)]
+        if not subs:
+            aviso(f"carga de línea en {n} ({st}) sin barra")
+            continue
+        assert not subs[0]["invertida"], ("carga en columna", n)
+        Lt = subs[0]["L"]
+        if tp == "UNIFF":
+            d1, d2, w1, w2 = 0.0, Lt, vals["FVAL"], vals["FVAL"]
+        elif tp == "TRAPF":
+            if "RDSTART" in vals:
+                d1, d2 = vals["RDSTART"] * Lt, vals["RDEND"] * Lt
+            else:
+                d1, d2 = vals["DSTART"], vals["DEND"]
+            w1, w2 = vals["FSTART"], vals["FEND"]
+        else:
+            raise ValueError(tp)
+        for b in subs:
+            a, c = max(b["s0"], d1), min(b["s1"], d2)
+            if c - a < 1e-4:
+                continue
+            wa = w1 + (w2 - w1) * ((a - d1) / (d2 - d1) if d2 > d1 else 0)
+            wc = w1 + (w2 - w1) * ((c - d1) / (d2 - d1) if d2 > d1 else 0)
+            completo = a - b["s0"] < 1e-4 and b["s1"] - c < 1e-4
+            cargas[lc]["memb"].append((b["id"], wa / 1000, wc / 1000, a - b["s0"], c - b["s0"], completo))
+    for p, st, lc, fz in m.ptload:
+        k = clave(X(m.pts[p][0]), Y(m.pts[p][1]), m.elev[st] - m.pts[p][2])
+        assert k in nodos, ("carga puntual fuera de la malla", p, st)
+        assert set(fz) <= {"FZ"}, fz
+        cargas[lc]["joint"][nodos[k]] += fz.get("FZ", 0) / 1000
+
+    # ---------- masa: fuente de masa de ETABS por nodo, concentrada en los pisos
+    nodo_de = {i: k for k, i in nodos.items()}
+    barra_id = {b["id"]: b for b in barras}
+    peso = defaultdict(float)
+    if m.mass["elements"]:
+        for pl in placas:
+            w = area_pl(pl) * pl["t"] * mats[pl["mat"]]["DEN"]
+            for k in pl["nodes"]:
+                peso[k] += w / 4
+        for b in barras:
+            w = math.dist(b["a"], b["b"]) * b["D"] * b["B"] * mats[b["mat"]]["DEN"]
+            peso[b["a"]] += w / 2
+            peso[b["b"]] += w / 2
+    for pat, sf in m.mass["loads"]:
+        c = cargas[pat]
+        for v, ids in c["elem"].items():
+            for i in ids:
+                pl = placa_id[i]
+                for k in pl["nodes"]:
+                    peso[k] += v * sf * area_pl(pl) / 4
+        for (mid, wa, wc, d1, d2, comp) in c["memb"]:
+            b = barra_id[mid]
+            tot = (wa + wc) / 2 * (d2 - d1) * sf
+            if abs(wa + wc) < 1e-12:
+                continue
+            xc = d1 + (d2 - d1) * (wa + 2 * wc) / (3 * (wa + wc))
+            fb = xc / math.dist(b["a"], b["b"])
+            peso[b["a"]] += tot * (1 - fb)
+            peso[b["b"]] += tot * fb
+        for nid, v in c["joint"].items():
+            peso[nodo_de[nid]] += -v * sf
+    niveles = sorted({round(e, 4) for e in m.elev.values()})
+    base = niveles[0]
+    por_nivel = defaultdict(list)
+    for k in nodos:
+        if k[2] in niveles and k[2] > base:
+            por_nivel[k[2]].append(k)
+    masa = defaultdict(float)
+    perdida = 0.0
+    for k, w in peso.items():
+        z = k[2]
+        if z <= base + 1e-6:
+            perdida += w
+            continue
+        if not m.mass["lump"] or z in niveles:
+            masa[k] += w
+            continue
+        abajo = max(v for v in niveles if v < z)
+        arriba = [v for v in niveles if v > z]
+        partes = [(abajo, 1.0)] if not arriba else [(arriba[0], (z - abajo) / (arriba[0] - abajo)),
+                                                     (abajo, (arriba[0] - z) / (arriba[0] - abajo))]
+        for zl, fr in partes:
+            if zl <= base + 1e-6:
+                perdida += w * fr
+                continue
+            kk = (k[0], k[1], zl)
+            if kk not in nodos:
+                kk = min(por_nivel[zl], key=lambda j: (j[0] - k[0]) ** 2 + (j[1] - k[1]) ** 2)
+            masa[kk] += w * fr
+    rep["peso_masa_t"] = {f"z={z}": round(sum(w for k, w in masa.items() if k[2] == z), 2) for z in niveles if z > base}
+    rep["peso_masa_a_la_base_t"] = round(perdida, 2)
+
+    # ---------- diafragmas (maestro = nodo más cercano al centro de masa del nivel)
+    diaf = defaultdict(set)
+    for pl in placas:
+        if pl["kind"] == "losa" and pl.get("diaph"):
+            for k in pl["nodes"]:
+                diaf[(pl["st"], pl["diaph"])].add(k)
+    for (p, st), d in m.pasg.items():
+        if "DIAPH" in d and p in m.pts:
+            k = clave(X(m.pts[p][0]), Y(m.pts[p][1]), m.elev[st] - m.pts[p][2])
+            if k in nodos:
+                diaf[(st, d["DIAPH"])].add(k)
+            else:
+                aviso(f"punto {p} con diafragma {d['DIAPH']} no está en la malla")
+    ya = set()
+    for key in sorted(diaf, key=lambda k: m.elev[k[0]]):
+        diaf[key] -= ya
+        ya |= diaf[key]
+    maestros, cm = {}, {}
+    for key, ks in diaf.items():
+        z = ks and next(iter(ks))[2]
+        mk = [(k, w) for k, w in masa.items() if k[2] == z and w > 0]
+        W = sum(w for k, w in mk)
+        cx = sum(k[0] * w for k, w in mk) / W
+        cy = sum(k[1] * w for k, w in mk) / W
+        cm[key] = (cx, cy, W)
+        maestros[key] = min(ks, key=lambda k: (k[0] - cx) ** 2 + (k[1] - cy) ** 2)
+    rep["diafragmas"] = {f"{k[0]} {k[1]}": dict(nodos=len(v), maestro=nodos[maestros[k]],
+                                                  maestro_xy_etabs=maestros[k][:2],
+                                                  centro_de_masa_xy=(round(cm[k][0], 3), round(cm[k][1], 3)),
+                                                  peso_t=round(cm[k][2], 2)) for k, v in diaf.items()}
+    maestro_piso = {}
+    for key, k in maestros.items():
+        assert key[0] not in maestro_piso, ("dos diafragmas en un piso", key)
+        maestro_piso[key[0]] = k
+
+    # ---------- casos de STAAD
+    fz_json = json.load(open(fuerzas_json, encoding="utf-8")) if fuerzas_json else {"casos": {}}
+    sf_casos = fz_json["casos"]
+    pisos = sorted(m.elev, key=lambda s: -m.elev[s])
+    tipos_staad = {"Dead": "Dead", "Super Dead": "Dead", "Live": "Live", "Reducible Live": "Live",
+                   "Pattern Live": "Live", "Wind": "Wind", "Snow": "Snow", "Seismic": "None"}
+
+    def titulo(nombre):
+        nombre = ascii(nombre)
+        mm = re.match(r"(\S+) - ([^(]+)", nombre)
+        t = f"{mm.group(1)} {mm.group(2).strip()}" if mm else nombre
+        return t.upper()
+
+    def por_nivel_aplicado(datos):
+        """Story Forces (Bottom, acumuladas, con signo de reacción) -> fuerza aplicada por piso (Fx, Fy, T)."""
+        out, prev = {}, (0.0, 0.0, 0.0)
+        for st in pisos:
+            if st not in datos:
+                continue
+            P, VX, VY, T, MX, MY = datos[st]
+            out[st] = (-(VX - prev[0]), -(VY - prev[1]), -(T - prev[2]))
+            prev = (VX, VY, T)
+        return out
+
+    casos = []
+    vacios = []
+    for n, d in m.cases.items():
+        if d.get("type") != "Linear Static":
+            continue
+        pats = d["pats"]
+        auto = [p for p, sf in pats if m.patterns.get(p, {}).get("type") in ("Wind", "Seismic")]
+        if auto:
+            assert len(pats) == 1, ("caso automático combinado", n)
+            p = auto[0]
+            pasos = [(p, n)] if p not in m.seismic else [(f"{p}#{i}", f"{n} ESTATICO {dd}") for i, dd in enumerate(m.seismic[p], 1)]
+            for clave_sf, tit in pasos:
+                if clave_sf not in sf_casos:
+                    aviso(f"caso automático {clave_sf} sin Story Forces: no se pasa")
+                    continue
+                casos.append(dict(etabs=n if clave_sf == p else clave_sf, titulo=titulo(tit), tipo=tipos_staad[m.patterns[p]["type"]],
+                                  lateral=por_nivel_aplicado(sf_casos[clave_sf])))
+            continue
+        tiene = any(m.patterns.get(p, {}).get("sw", 0) or cargas[p]["elem"] or cargas[p]["memb"] or cargas[p]["joint"]
+                    for p, sf in pats)
+        if not tiene:
+            vacios.append(n)
+            continue
+        casos.append(dict(etabs=n, titulo=titulo(n), tipo=tipos_staad.get(m.patterns[pats[0][0]]["type"], "None"), pats=pats))
+    rep["casos_vacios_omitidos"] = vacios
+    espectros, torsiones = [], []
+    for n, d in m.cases.items():
+        if d.get("type") != "Response Spectrum":
+            continue
+        acc, func, sf = d["accel"]
+        if d.get("modalcombo", "CQC") != "CQC":
+            aviso(f"{n}: combinación modal {d['modalcombo']}; en STAAD va CQC")
+        datos, err = remuestrear(m.funcs[func])
+        e = dict(etabs=n, titulo=titulo(n), tipo="None", dir={"U1": "X", "U2": "Z"}[acc], func=func, sf=sf, damp=d.get("damp", 0.05),
+                 datos=datos, err=err)
+        espectros.append(e)
+        if d.get("ecc"):
+            corto = re.match(r"(\S+)", n).group(1)
+            st_ = next((k for k in sf_casos if k == "~Static" + n), None)
+            mas = next((k for k in sf_casos if k == "~Static+Ecc" + n), None)
+            if st_ and mas:
+                t0 = por_nivel_aplicado(sf_casos[st_])
+                t1 = por_nivel_aplicado(sf_casos[mas])
+                e["torsion"] = dict(etabs=n, titulo=f"TORSION ACCIDENTAL {ascii(corto).upper()}", tipo="None",
+                                    momentos={s: t1[s][2] - t0[s][2] for s in t0})
+                torsiones.append(e["torsion"])
+            else:
+                aviso(f"{corto}: excentricidad {d['ecc']} sin datos de ETABS (~Static+Ecc): no se pasa")
+    modos = max([d.get("modes", 12) for d in m.cases.values() if d.get("type") == "Modal - Eigen"] or [12])
+    todos = casos + torsiones + espectros
+    for i, c in enumerate(todos, 1):
+        c["num"] = i
+
+    # ---------- combinaciones (aplanadas, con sus signos)
+    num_caso = {c["etabs"]: c["num"] for c in casos}
+    num_esp = {e["etabs"]: e["num"] for e in espectros}
+    esp_por_num = {e["num"]: e for e in espectros}
+
+    def aplanar(nombre, fac, out):
+        for kind, n, sf in m.combos[nombre]["items"]:
+            if kind == "LOADCOMBO":
+                aplanar(n, fac * sf, out)
+            elif n in num_caso:
+                out[num_caso[n]] += fac * sf
+            elif n in num_esp:
+                out[num_esp[n]] += fac * sf
+            elif n not in vacios:
+                aviso(f"combinación {nombre}: caso {n} sin equivalente en STAAD")
+        return out
+
+    combos = []
+    firmas_c = set()
+    for n, d in m.combos.items():
+        if d["type"] != "Linear Add" or not d["items"] or n == "SUPERDEAD_TOTAL":
+            if d["type"] not in ("Linear Add", None):
+                aviso(f"combinación {n} tipo {d['type']}: no se pasa (en STAAD se arma con DEFINE ENVELOPE o en resultados)")
+            continue
+        fac = {k: v for k, v in aplanar(n, 1.0, defaultdict(float)).items() if abs(v) > 1e-12}
+        if not fac:
+            continue
+        esp = [k for k in fac if k in esp_por_num]
+        if esp and all("torsion" in esp_por_num[k] for k in esp):
+            for tag, sg in (("+ECC", 1), ("-ECC", -1)):
+                ff = dict(fac)
+                for k in esp:
+                    ff[esp_por_num[k]["torsion"]["num"]] = sg * fac[k]
+                combos.append(dict(titulo=f"{ascii(n).upper()} {tag}", fac=ff))
+        else:
+            combos.append(dict(titulo=ascii(n).upper(), fac=fac))
+        firmas_c.add(tuple(sorted((k, round(v, 6)) for k, v in fac.items())))
+    for c in list(combos):   # que cada combinación con espectro tenga su contraria (espectros con signo -)
+        esp = [k for k in c["fac"] if k in esp_por_num]
+        if not esp:
+            continue
+        base_ = {k: v for k, v in c["fac"].items() if k in num_caso.values() or k in esp_por_num}
+        contra = tuple(sorted((k, round(-v if k in esp_por_num else v, 6)) for k, v in base_.items()))
+        if contra not in firmas_c:
+            firmas_c.add(contra)
+            combos.append(dict(titulo=c["titulo"] + " NEG", fac={k: (-v if k in esp_por_num or k in [t["num"] for t in torsiones] else v)
+                                                                for k, v in c["fac"].items()}))
+    for i, c in enumerate(combos, 101):
+        c["num"] = i
+
+    # ---------- grupos
+    grupos = OrderedDict()
+
+    def grupo(nombre, tipo, ids):
+        if ids:
+            grupos.setdefault((nombre, tipo), set()).update(ids)
+
+    for pl in placas:
+        if pl["pier"]:
+            grupo(nombre_staad(pl["pier"]), "ELEMENT", [pl["id"]])
+    for b in barras:
+        if b["pier"]:
+            grupo(nombre_staad(b["pier"], "_K_"), "MEMBER", [b["id"]])
+    for g, objs in m.groups.items():
+        ids_m, ids_e = [], []
+        for kind, n, st in objs:
+            if kind == "LINE":
+                ids_m += [b["id"] for b in barras_de.get((n, st), [])]
+            elif kind == "AREA":
+                ids_e += [pl["id"] for pl in placas_de.get((n, st), [])]
+        grupo(nombre_staad(g), "MEMBER", ids_m)
+        grupo(nombre_staad(g) if not ids_m else nombre_staad(g + " E"), "ELEMENT", ids_e)
+    grupo("_COLUMNAS_PB_NUEVAS", "MEMBER", [b["id"] for b in barras if b["sec"].startswith("COLUMNA")])
+    nombres = [g for g, t in grupos]
+    assert len(nombres) == len(set(nombres)), "nombres de grupo repetidos"
+
+    # ======================================================================= escritura
+    W = []
+    w = W.append
+    w("STAAD SPACE")
+    w("START JOB INFORMATION")
+    w("ENGINEER DATE 01-Dec-26")
+    w("JOB NAME CASA ROCHA")
+    w("JOB COMMENT MODELO CONVERTIDO DE ETABS")
+    w("END JOB INFORMATION")
+    w("* Convertido de " + re.sub(r"[^\x21-\x7e]", "", e2k_path.split("/")[-1]) + " con e2k_a_staad.py")
+    w("* Ejes: X = x de ETABS, Y = z de ETABS (vertical), Z = -y de ETABS.")
+    w("* Unidades: t, m.")
+    w("INPUT WIDTH 79")
+    w("UNIT METER MTON")
+    w("JOINT COORDINATES")
+    for line in renglones([f"{nodos[k]} {f(k[0], 4)} {f(k[2], 4)} {f(-k[1], 4)};" for k in orden]):
+        w(line)
+    w("MEMBER INCIDENCES")
+    for line in renglones([f"{b['id']} {nodos[b['a']]} {nodos[b['b']]};" for b in barras]):
+        w(line)
+    w("ELEMENT INCIDENCES SHELL")
+    for line in renglones([f"{pl['id']} " + " ".join(str(nodos[k]) for k in pl["nodes"]) + ";"
+                           for pl in sorted(placas, key=lambda p: p["id"])]):
+        w(line)
+    w("START GROUP DEFINITION")
+    for tipo in ("MEMBER", "ELEMENT"):
+        gs = [(g, ids) for (g, t), ids in grupos.items() if t == tipo]
+        if gs:
+            w(tipo)
+            for g, ids in gs:
+                for line in lista(sorted(ids), g):
+                    w(line)
+    w("END GROUP DEFINITION")
+    w("DEFINE MATERIAL START")
+    for nmat, d in mats.items():
+        w(f"ISOTROPIC {nmat}")
+        w(f"E {d['E']:.6g}")
+        w(f"POISSON {d['U']:g}")
+        w(f"DENSITY {d['DEN']:.6g}")
+        w(f"ALPHA {d['A']:.6g}")
+        w("DAMP 0.05")
+        if d["TYPE"] == "Concrete" and d["FC"]:
+            w("TYPE CONCRETE")
+            w(f"STRENGTH FCU {d['FC'] / 1000:g}")
+    w("END DEFINE MATERIAL")
+    w("MEMBER PROPERTY")
+    porprop = defaultdict(list)
+    for b in barras:
+        porprop[(b["D"], b["B"])].append(b["id"])
+    for (D, B), ids in porprop.items():
+        for line in lista(ids, "", f"PRIS YD {f(D)} ZD {f(B)}"):
+            w(line)
+    w("ELEMENT PROPERTY")
+    port = defaultdict(list)
+    for pl in placas:
+        port[pl["t"]].append(pl["id"])
+    for t, ids in port.items():
+        for line in lista(ids, "", f"THICKNESS {f(t)}"):
+            w(line)
+    w("CONSTANTS")
+    pormat = defaultdict(list)
+    for b in barras:
+        pormat[b["mat"]].append(b["id"])
+    for pl in placas:
+        pormat[pl["mat"]].append(pl["id"])
+    for nmat, ids in pormat.items():
+        for line in lista(ids, f"MATERIAL {nmat} MEMB"):
+            w(line)
+    w("MEMBER OFFSET")
+    porof = defaultdict(list)
+    for b in barras:
+        if b["tipo"] != "BEAM" or b["card"] in (5, 10, 11):
+            continue
+        if b["card"] in (7, 8, 9):
+            porof[-b["D"] / 2].append(b["id"])
+        elif b["card"] in (1, 2, 3):
+            porof[b["D"] / 2].append(b["id"])
+        if b["card"] not in (2, 8):
+            aviso(f"viga {b['obj']} con CARDINALPT {b['card']}: solo se pasa el desfase vertical")
+    rep["desfases"] = {f(k): len(v) for k, v in porof.items()}
+    for dy, ids in porof.items():
+        for extremo in ("START", "END"):
+            for line in lista(ids, "", f"{extremo} 0 {f(dy)} 0"):
+                w(line)
+    w("SUPPORTS")
+    for line in lista(apoyos, "", "FIXED"):
+        w(line)
+    for key, ks in diaf.items():
+        mst = nodos[maestros[key]]
+        esclavos = sorted(nodos[k] for k in ks if nodos[k] != mst)
+        w(f"* Diafragma rigido {ascii(key[1])} ({key[0]})")
+        for line in lista(esclavos, f"SLAVE ZX MASTER {mst} JOINT"):
+            w(line)
+    w(f"CUT OFF MODE SHAPE {modos}")
+
+    def escribir_cargas(pats):
+        elem, memb, joint = defaultdict(list), [], defaultdict(float)
+        for pat, sf in pats:
+            c = cargas[pat]
+            for v, ids in c["elem"].items():
+                elem[round(v * sf, 6)] += ids
+            for (mid, wa, wc, d1, d2, comp) in c["memb"]:
+                memb.append((mid, wa * sf, wc * sf, d1, d2, comp))
+            for nid, v in c["joint"].items():
+                joint[nid] += v * sf
+        if elem:
+            w("ELEMENT LOAD")
+            for v, ids in elem.items():
+                for line in lista(sorted(ids), "", f"PR GY {f(-v, 6)}"):
+                    w(line)
+        if memb:
+            w("MEMBER LOAD")
+            uni = defaultdict(list)
+            for (mid, wa, wc, d1, d2, comp) in memb:
+                if comp and abs(wa - wc) < 1e-9:
+                    uni[round(wa, 6)].append(mid)
+                elif abs(wa - wc) < 1e-9:
+                    w(f"{mid} UNI GY {f(-wa, 6)} {f(d1, 4)} {f(d2, 4)}")
+                else:
+                    w(f"{mid} TRAP GY {f(-wa, 6)} {f(-wc, 6)} {f(d1, 4)} {f(d2, 4)}")
+            for v, ids in uni.items():
+                for line in lista(sorted(ids), "", f"UNI GY {f(-v, 6)}"):
+                    w(line)
+        if joint:
+            w("JOINT LOAD")
+            for nid, v in joint.items():
+                w(f"{nid} FY {f(v, 6)}")
+
+    def cabeza(c):
+        t = f"LOAD {c['num']} LOADTYPE {c['tipo']} TITLE "
+        w(t + c["titulo"][:79 - len(t)])
+
+    for c in casos:
+        cabeza(c)
+        if "lateral" in c:
+            w("JOINT LOAD")
+            for st, (fx, fy, tz) in c["lateral"].items():
+                if st not in maestro_piso:
+                    aviso(f"{c['etabs']}: piso {st} sin diafragma para la fuerza")
+                    continue
+                xm, ym = maestro_piso[st][:2]
+                my = tz - (xm * fy - ym * fx)
+                w(f"{nodos[maestro_piso[st]]} FX {f(fx, 4)} FZ {f(-fy, 4)} MY {f(my, 4)}")
+            continue
+        sw = sum(m.patterns[p]["sw"] * sf for p, sf in c["pats"] if p in m.patterns)
+        if sw:
+            w(f"SELFWEIGHT Y {f(-sw)}")
+        escribir_cargas(c["pats"])
+    for t in torsiones:
+        cabeza(t)
+        w("JOINT LOAD")
+        for st, tz in t["momentos"].items():
+            w(f"{nodos[maestro_piso[st]]} MY {f(tz, 4)}")
+    masas = defaultdict(list)   # masa por nodo redondeada a 2 cifras significativas para que quepa en pocos renglones
+    for k, v in masa.items():
+        if v > 1e-7:
+            masas[float(f"{v:.2g}")].append(nodos[k])
+    for z in {k[2] for k in masa}:
+        exacta = [(k, v) for k, v in masa.items() if k[2] == z]
+        redon = [(k, float(f"{v:.2g}")) for k, v in exacta]
+        We, Wr = sum(v for k, v in exacta), sum(v for k, v in redon)
+        ce = [sum(k[i] * v for k, v in exacta) / We for i in (0, 1)]
+        cr = [sum(k[i] * v for k, v in redon) / Wr for i in (0, 1)]
+        rep.setdefault("masa_redondeo", {})[f"z={z}"] = dict(cambio_pct=round((Wr / We - 1) * 100, 3),
+                                                             cm_se_mueve_cm=round(math.dist(ce, cr) * 100, 2))
+    for e in espectros:
+        cabeza(e)
+        w("* Masa: fuente de masa de ETABS concentrada en los pisos, en X y en Z")
+        w("JOINT LOAD")
+        for v, ids in sorted(masas.items()):
+            for line in lista(sorted(ids), "", f"FX {f(v, 5)} FZ {f(v, 5)}"):
+                w(line)
+        w(f"SPECTRUM CQC {e['dir']} 1 ACC SCALE {f(e['sf'], 5)} DAMP {f(e['damp'])} LIN")
+        for line in renglones([f"{f(T, 4)} {f(a, 6)}" for T, a in e["datos"]], sep="; "):
+            w(line + (";" if line != renglones([f"{f(T, 4)} {f(a, 6)}" for T, a in e["datos"]], sep="; ")[-1] else ""))
+    for c in combos:
+        w(f"LOAD COMBINATION {c['num']} {c['titulo']}"[:79])
+        for line in renglones([f"{k} {f(v, 4)}" for k, v in sorted(c["fac"].items())]):
+            w(line)
+    w("PERFORM ANALYSIS")
+    w("FINISH")
+    for line in W:
+        assert len(line) <= 79, line
+        assert line.isascii(), line
+    open(std_path, "w", encoding="ascii", newline="\r\n").write("\n".join(W) + "\n")
+
+    # ---------- reporte
+    tot = {"peso propio": sum(area_pl(pl) * pl["t"] * mats[pl["mat"]]["DEN"] for pl in placas) +
+           sum(math.dist(b["a"], b["b"]) * b["D"] * b["B"] * mats[b["mat"]]["DEN"] for b in barras)}
+    for pat in list(cargas):
+        c = cargas[pat]
+        s = sum(v * sum(area_pl(placa_id[i]) for i in ids) for v, ids in c["elem"].items())
+        s += sum((wa + wc) / 2 * (d2 - d1) for (mid, wa, wc, d1, d2, comp) in c["memb"])
+        s -= sum(c["joint"].values())
+        if s:
+            tot[pat] = s
+    rep.update(dict(nodos=len(nodos), barras=len(barras), placas_muro=sum(1 for p in placas if p["kind"] == "muro"),
+                    placas_losa=sum(1 for p in placas if p["kind"] == "losa"), apoyos=len(apoyos), materiales=list(mats),
+                    casos=[(c["num"], c["titulo"]) for c in todos],
+                    espectros=[(e["num"], e["titulo"], e["dir"], e["sf"], round(e["err"], 4)) for e in espectros],
+                    combinaciones=len(combos), grupos=len(grupos), totales_t={k: round(v, 3) for k, v in tot.items()},
+                    modos=modos, lineas=dict(x=len(XL), y=len(YL), z=len(ZL)), renglones=len(W)))
+    return rep
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("e2k")
+    ap.add_argument("std")
+    ap.add_argument("--fuerzas")
+    ap.add_argument("--reporte")
+    a = ap.parse_args()
+    r = convertir(a.e2k, a.std, a.fuerzas)
+    if a.reporte:
+        json.dump(r, open(a.reporte, "w"), indent=1, ensure_ascii=False, default=str)
+    for k in ("nodos", "barras", "placas_muro", "placas_losa", "apoyos", "nodos_colgados", "placas_repetidas",
+              "relacion_aspecto", "movimiento_max_m", "materiales", "desfases", "casos", "espectros", "combinaciones",
+              "grupos", "totales_t", "peso_masa_t", "peso_masa_a_la_base_t", "masa_redondeo", "diafragmas", "lineas",
+              "renglones"):
+        print(f"{k}: {r.get(k)}")
+    print("avisos:")
+    for x in sorted(set(r["avisos"])):
+        print("  -", x)
