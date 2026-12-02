@@ -20,7 +20,7 @@ Instalación: `pip install ezdxf pymupdf pillow`.
 | `renombrar_ejes.py ENTRADA.dxf SALIDA.dxf tabla.json` | Nombres por barrido: números de abajo hacia arriba y letras de izquierda a derecha, primero PB, luego PA, luego azotea (sin I, O ni K). PB: A–G y 1–8; PA: H–R y 9–17; azotea: S–V y 18–22. |
 | `piers_h1_plantas.py DXF_DIEGO.dxf PIERS_VIEJO.pdf datos/h1_layout.json SALIDA.pdf` | Hoja 1 de piers sacada de nuevo del DXF de Diego (mismo acomodo y escala que la del 17 nov) con sus ejes encima. Es la que va en el PDF. |
 | `piers_h1_ejes.py ENTRADA.pdf tabla.json SALIDA.pdf` | (Anterior) renombraba los ejes sobre la hoja vieja. |
-| `pdf_cambiar_parrafo.py ENTRADA.pdf SALIDA.pdf HOJA "inicio" "texto nuevo"` | Cambia un párrafo de una hoja del PDF con la misma letra, tamaño y color (si cambia de renglones, recorre lo de abajo). Con él se cambió el punto 3 de la hoja 6 (Notas y Preguntas) del piers R1.3: sin lo del perfil IR, ahora las nervaduras de hasta 70 cm y la regla L/h ≤ 14. |
+| `pdf_cambiar_parrafo.py ENTRADA.pdf SALIDA.pdf HOJA "inicio" "texto nuevo"` | Cambia un párrafo de una hoja del PDF con la misma letra, tamaño y color (si cambia de renglones, recorre lo de abajo). Con él se cambió el punto 3 de la hoja 6 (Notas y Preguntas) del piers R1.3: sin lo del perfil IR, ahora las nervaduras de hasta 70 cm y la regla L/h ≤ 14; y en la duda de las dalas ya no dice que la del eje 12 se pretende mover. |
 | `muros_pb.py PLANO.dxf` | Muros y vanos sobre cada eje sacados del DXF (para revisar). |
 
 El DXF con castillos (del que sale `001_PLANO_CROCHA_R1.1.pdf`) está otra vez en `entregables/001_PLANO_CROCHA_R1.1.dxf` (versión de la otra sesión, sin el K1 de PA pegado al K3 del eje 8); el de Diego está en `entregables/dxf_diego/`.
