@@ -4,6 +4,9 @@ torsión, excentricidades de diseño y momentos torsionantes (3.3.5.3, ec. 3.15 
 reparto del cortante directo y por torsión a cada muro, efectos combinados (3.3.5.7, ec. 3.25), periodo de
 Schwartz (3.3.5.2, ec. 3.12) y revisión del cortante del espectral (3.3.6.3).
 
+Cada fórmula y dato lleva la página del PDF "MDOC SISMO 2015.pdf" de donde sale (la del PDF es la misma que
+la impresa); lo que no viene en el CFE lo dice.
+
 Viene llenada de ejemplo con el modelo de STAAD R1.2 (pesos y centros de masa por nivel, dimensiones de las
 losas y los 67 tramos de muro de altura completa del e2k).
 
@@ -122,6 +125,7 @@ ws.sheet_view.showGridLines = False
 lineas = [
     ("ANÁLISIS SÍSMICO ESTÁTICO — Casa Rocha", f_tit),
     ("Método estático del Manual de Diseño de Obras Civiles de CFE, Diseño por Sismo 2015 (MDOC 2015), inciso 3.3.5.", f_txt),
+    ("Páginas: las del PDF 'MDOC SISMO 2015.pdf' del repositorio (la página del PDF es la misma que la impresa en la hoja).", f_txt),
     ("", f_txt),
     ("CÓMO SE USA", f_sec),
     ("1. DATOS: coeficiente sísmico, factor de carga, materiales, condición de los muros y un renglón por nivel (de abajo hacia arriba).", f_txt),
@@ -132,25 +136,33 @@ lineas = [
     ("Viene llenada con el modelo de STAAD R1.2 (3 dic 2026): pesos y centros de masa por nivel, dimensiones de las losas y 67 tramos de muro.", f_txt),
     ("Unidades: t, m.  Ejes: x a lo ancho de la casa (8.85 m), y a lo largo; los mismos del modelo de ETABS.", f_txt),
     ("", f_txt),
-    ("FUNDAMENTO (MDOC CFE 2015)", f_sec),
-    ("3.3.5  El método estático se puede usar en edificios regulares de hasta 30 m e irregulares de hasta 20 m (en terreno firme 40 y 30 m).", f_txt),
-    ("        Pasos: 1) fuerzas laterales en los centros de masa; 2) repartirlas, con sus momentos torsionantes, entre los muros; 3) analizar cada muro.", f_txt),
-    ("3.3.5.1  Cortante basal V0 = WT · a(Ta,β) / [Q'(Ta,Q) · R(Ta,R0) · ρ] (ec. 3.8), sin importar el periodo.", f_txt),
-    ("        Fuerza en el nivel n: Pn = Wn·hn · ΣW / Σ(W·h) · V0/WT (ec. 3.10). En suelos tipo II y III con degradación se multiplica por Acd(Ta) (ec. 3.11).", f_txt),
-    ("3.3.2.4  Estructuras irregulares: Q' se multiplica por el factor α de la tabla 3.2, sin que α·Q' quede menor que 1.", f_txt),
-    ("3.3.5.2  Se pueden usar fuerzas menores con el periodo de Schwartz, Te0 = 2π·[ΣW·X² / (g·ΣP·X)]^½ (ec. 3.12), y a(Te0) en lugar de a(Ta).", f_txt),
-    ("3.3.5.3  Momento torsionante = Vn · excentricidad de diseño, la más desfavorable para cada muro (ec. 3.15 y 3.16):", f_txt),
-    ("        e1 = 1.5·es + 0.05·b    y    e2 = es − 0.05·b   (es: entre el centro de torsión y la línea de acción del cortante; b: dimensión de la planta perpendicular al sismo).", f_txt),
-    ("        Además: la excentricidad de diseño no menor que la mitad de la máxima de los entrepisos de abajo, y el momento no menor que la mitad del máximo de arriba. Esto se revisa a mano.", f_txt),
-    ("3.3.5.4  Momento de volteo reducido: Mo = (0.8 + 0.2·h/H) · Σ V·Δh (ec. 3.21), no menor que V por la distancia al centro de gravedad de lo de arriba.", f_txt),
-    ("3.3.5.7  Efectos combinados: raíz de la suma de los cuadrados de las direcciones (ec. 3.25). La componente vertical (3.3.5.6) no se incluye.", f_txt),
-    ("3.3.6.3  Si se usa el espectral, su cortante basal no puede ser menor que 70% del estático; si lo es, se escala.", f_txt),
+    ("FUNDAMENTO (MDOC CFE 2015) — pág. = página del PDF 'MDOC SISMO 2015.pdf'", f_sec),
+    ("3.3.5 (pág. 78)  El método estático se puede usar en edificios regulares de hasta 30 m e irregulares de hasta 20 m (en terreno firme 40 y 30 m). Lo repite 3.3.3 (pág. 76).", f_txt),
+    ("        Pasos (págs. 78–79): 1) fuerzas laterales en los centros de masa; 2) repartirlas, con sus momentos torsionantes, entre los muros; 3) analizar cada muro.", f_txt),
+    ("3.3.5.1 (págs. 79–80)  Cortante basal V0 = WT · a(Ta,β) / [Q'(Ta,Q) · R(Ta,R0) · ρ] (ec. 3.8, pág. 80), sin importar el periodo. WT con cargas muertas y vivas (pág. 80).", f_txt),
+    ("        Fuerza en el nivel n: Pn = Wn·hn · ΣW / Σ(W·h) · V0/WT (ec. 3.10, pág. 80). En suelos tipo II y III con degradación se multiplica por Acd(Ta) (ec. 3.11, pág. 80).", f_txt),
+    ("        a(Ta,β): espectro de diseño transparente (3.1.6, ec. 1.8, pág. 32), en fracción de g (ec. 1.14, pág. 37).", f_txt),
+    ("        Q: 3.3.1.1 (pág. 69).   Q'(Ta,Q): 3.3.1.2 (pág. 70).   R(Ta,R0): 3.3.1.3 (pág. 71).   ρ: 3.3.1.4 (págs. 71–72).   Acd: 3.3.1.6 (pág. 73).", f_txt),
+    ("3.3.2.4 (pág. 75)  Estructuras irregulares: Q' se multiplica por el factor α de la tabla 3.2, sin que α·Q' quede menor que 1. Regularidad: 3.3.2 (págs. 74–75).", f_txt),
+    ("3.3.5.2 (pág. 81)  Se pueden usar fuerzas menores con el periodo de Schwartz, Te0 = 2π/√g · [ΣW·X² / ΣP·X]^½ (ec. 3.12), y a(Te0) en lugar de a(Ta) (ec. 3.13).", f_txt),
+    ("3.3.5.3 (págs. 81–82)  Momento torsionante = Vn · excentricidad de diseño, la más desfavorable para cada muro (ec. 3.15, pág. 81):", f_txt),
+    ("        e1 = 1.5·es + 0.05·b  (ec. 3.15 con edn = 1.5·es de la ec. 3.16, pág. 82)    y    e2 = 0.5·es − 0.05·b  (ec. 3.15, pág. 81).", f_txt),
+    ("        es: entre el centro de torsión y la línea de acción del cortante (pág. 81).  b: dimensión máxima de la planta perpendicular al sismo (pág. 82).", f_txt),
+    ("        Ningún muro con menos que su cortante directo (pág. 81): la hoja lo toma en cuenta en REPARTO.", f_txt),
+    ("        Además (pág. 82): la excentricidad de diseño no menor que la mitad de la máxima de los entrepisos de abajo, y el momento no menor que la mitad del máximo de arriba. Esto se revisa a mano.", f_txt),
+    ("3.3.5.4 (pág. 83)  Momento de volteo reducido: Mo = (0.8 + 0.2·h/H) · Σ V·Δh (ec. 3.21), no menor que V por la distancia al centro de gravedad de lo de arriba.", f_txt),
+    ("3.3.5.7 (pág. 85)  Efectos combinados: raíz de la suma de los cuadrados de las direcciones (ec. 3.25). La componente vertical no se incluye (3.3.5.6, págs. 83–84: se pide para A+ y A1, y para A2, B1 y B2 en zonas C y D).", f_txt),
+    ("3.3.6.3 (pág. 88)  Si se usa el espectral, su cortante basal no puede ser menor que 70% del estático; si lo es, se escala.", f_txt),
     ("", f_txt),
-    ("RIGIDEZ DE LOS MUROS (para el reparto)", f_sec),
+    ("LO QUE NO VIENE EN EL CFE", f_sec),
+    ("Coeficiente directo 0.136386: es la meseta de la función 'Morelia CFE Diseño (Q2 R2 rho1 a0.8)' del modelo. Su fórmula sí es la ec. 3.8 (pág. 80).", f_txt),
+    ("Factor de carga 1.1, E y G de los materiales, la rigidez de cada muro, el centro de torsión con las k y el reparto por rigideces (lo de abajo).", f_txt),
+    ("", f_txt),
+    ("RIGIDEZ DE LOS MUROS (para el reparto; no viene en el CFE)", f_sec),
     ("k = 1 / [h³/(c·E·I) + 1.2·h/(G·A)],  c = 3 en voladizo o 12 empotrado arriba y abajo;  I = t·L³/12,  A = t·L.", f_txt),
     ("Tabique: Gm = 0.2·Em (NTC-Mampostería 2023, ec. 2.8.6.4.1).  Concreto: G = E / 2(1+ν), ν = 0.2.  E de los materiales del modelo.", f_txt),
     ("Centro de torsión: yCT = Σ(k·y) de los muros en X / Σk;  xCT = Σ(k·x) de los muros en Y / Σk.  J = Σk·d² de todos los muros del entrepiso.", f_txt),
-    ("Muro i en la dirección del sismo: Vi = V·ki/Σk ± V·e·ki·di/J.  Muro perpendicular: solo la parte de torsión.", f_txt),
+    ("Muro i en la dirección del sismo: Vi = V·ki/Σk ± V·e·ki·di/J, no menor que V·ki/Σk (pág. 81).  Muro perpendicular: solo la parte de torsión.", f_txt),
 ]
 for i, (t, fnt) in enumerate(lineas, 1):
     c = ws.cell(row=i, column=1, value=t)
@@ -164,17 +176,17 @@ put(ws, "A2", "Captura solo las celdas amarillas (texto azul).", f_txt, borde=Fa
 
 put(ws, "A4", "1. COEFICIENTE SÍSMICO  V0/WT", f_sec, borde=False)
 encabezado(ws, 5, ["Concepto", "Valor", "Unidad"])
-put(ws, "D5", "Nota / fundamento", f_enc, gris, al=centro)
+put(ws, "D5", "Nota / fundamento (pág. = página del PDF 'MDOC SISMO 2015.pdf')", f_enc, gris, al=centro)
 ws.merge_cells("D5:H5")
 filas = [
-    (6, "¿Usar el coeficiente directo? (SI / NO)", "SI", "—", "SI: usa el de la fila 7. NO: lo calcula con a, Q', α, R, ρ y Acd (filas 8 a 13).", None),
-    (7, "Coeficiente directo V0/WT (espectro de diseño ya reducido)", 0.136386, "g", "Meseta (ordenada máxima) de la función 'Morelia CFE Diseño (Q2 R2 rho1 a0.8)' del modelo de ETABS y STAAD.", "0.0000"),
-    (8, "a(Ta, β): ordenada espectral máxima normalizada", None, "g", "Del espectro elástico de diseño (PRODISIS), evaluada en Ta. Solo si la fila 6 dice NO.", "0.0000"),
-    (9, "Q'(Ta, Q): reductor por ductilidad", 2, "—", "MDOC 2015, cap. 3.2.", "0.00"),
-    (10, "α: corrección por irregularidad", 0.8, "—", "Tabla 3.2 (3.3.2.4). Regular: 1. α·Q' no menor que 1.", "0.00"),
-    (11, "R(Ta, R0): sobrerresistencia", 2, "—", "MDOC 2015, cap. 3.2.", "0.00"),
-    (12, "ρ: redundancia", 1, "—", "MDOC 2015, cap. 3.2.", "0.00"),
-    (13, "Acd(Ta): suelos tipo II y III con degradación", 1, "—", "Ec. 3.11. Si no aplica: 1.", "0.00"),
+    (6, "¿Usar el coeficiente directo? (SI / NO)", "SI", "—", "SI: usa el de la fila 7. NO: lo calcula con a, Q', α, R, ρ y Acd (filas 8 a 13) con la ec. 3.8 (pág. 80).", None),
+    (7, "Coeficiente directo V0/WT (espectro de diseño ya reducido)", 0.136386, "g", "No viene en el CFE: es la meseta (ordenada máxima) de la función 'Morelia CFE Diseño (Q2 R2 rho1 a0.8)' del modelo de ETABS y STAAD. Su fórmula: ec. 3.8 (pág. 80).", "0.0000"),
+    (8, "a(Ta, β): ordenada espectral máxima normalizada", None, "g", "Espectro de diseño transparente: 3.1.6, ec. 1.8 (pág. 32), en fracción de g con la ec. 1.14 (pág. 37); sale de PRODISIS. Evaluada en Ta (3.3.5.1, pág. 79). Solo si la fila 6 dice NO.", "0.0000"),
+    (9, "Q'(Ta, Q): reductor por ductilidad", 2, "—", "3.3.1.2 (pág. 70). Q: 3.3.1.1 (pág. 69).", "0.00"),
+    (10, "α: corrección por irregularidad", 0.8, "—", "Tabla 3.2, 3.3.2.4 (pág. 75). Regular: 1. α·Q' no menor que 1 (pág. 75).", "0.00"),
+    (11, "R(Ta, R0): sobrerresistencia", 2, "—", "3.3.1.3 (pág. 71).", "0.00"),
+    (12, "ρ: redundancia", 1, "—", "3.3.1.4 (págs. 71–72).", "0.00"),
+    (13, "Acd(Ta): suelos tipo II y III con degradación", 1, "—", "3.3.1.6 (pág. 73); entra en la ec. 3.11 (pág. 80). Si no aplica: 1.", "0.00"),
 ]
 for r, txt, val, un, nota, fmt in filas:
     put(ws, f"A{r}", txt)
@@ -185,20 +197,22 @@ for r, txt, val, un, nota, fmt in filas:
 put(ws, "A14", "Coeficiente calculado  a·Acd / [max(1, α·Q')·R·ρ]")
 put(ws, "B14", '=IF(B8="","falta a",B8*B13/(MAX(1,B9*B10)*B11*B12))', fmt="0.0000", al=Alignment(horizontal="center"))
 put(ws, "C14", "g", al=Alignment(horizontal="center"))
-put(ws, "D14", "Ec. 3.8 con 3.3.2.4.", al=envolver)
+put(ws, "D14", "Ec. 3.8 y 3.11 (pág. 80) con 3.3.2.4 (pág. 75).", al=envolver)
 ws.merge_cells("D14:H14")
 put(ws, "A15", "COEFICIENTE QUE SE USA  c = V0/WT", f_res, verde)
 put(ws, "B15", '=IF(B6="SI",B7,B14)', f_res, verde, "0.0000", Alignment(horizontal="center"))
 put(ws, "C15", "g", al=Alignment(horizontal="center"))
+put(ws, "D15", "V0/WT de la ec. 3.8 (pág. 80).", al=envolver)
+ws.merge_cells("D15:H15")
 
 put(ws, "A17", "2. CARGA Y RIGIDEZ DE LOS MUROS", f_sec, borde=False)
 encabezado(ws, 18, ["Concepto", "Valor", "Unidad"])
-put(ws, "D18", "Nota / fundamento", f_enc, gris, al=centro)
+put(ws, "D18", "Nota / fundamento (pág. = página del PDF 'MDOC SISMO 2015.pdf')", f_enc, gris, al=centro)
 ws.merge_cells("D18:H18")
 for r, txt, val, un, nota, fmt in [
-    (19, "Factor de carga para sismo", 1.1, "—", "Combinación accidental (carga muerta + viva instantánea + sismo).", "0.00"),
-    (20, "Condición de los muros (Voladizo / Empotrado)", "Voladizo", "—", "Voladizo: c = 3. Empotrado arriba y abajo: c = 12.", None),
-    (22, "Factor de forma para cortante", 1.2, "—", "Sección rectangular.", "0.00"),
+    (19, "Factor de carga para sismo", 1.1, "—", "No viene en el CFE. Combinación accidental (carga muerta + viva instantánea + sismo).", "0.00"),
+    (20, "Condición de los muros (Voladizo / Empotrado)", "Voladizo", "—", "No viene en el CFE. Voladizo: c = 3. Empotrado arriba y abajo: c = 12.", None),
+    (22, "Factor de forma para cortante", 1.2, "—", "No viene en el CFE. Sección rectangular.", "0.00"),
 ]:
     put(ws, f"A{r}", txt)
     put(ws, f"B{r}", val, f_in, amar, fmt or "General", Alignment(horizontal="center"))
@@ -208,15 +222,15 @@ for r, txt, val, un, nota, fmt in [
 put(ws, "A21", "c para la flexión")
 put(ws, "B21", '=IF(B20="Empotrado",12,3)', fmt="0", al=Alignment(horizontal="center"))
 put(ws, "C21", "—", al=Alignment(horizontal="center"))
-put(ws, "D21", "k = 1/[h³/(c·E·I) + 1.2·h/(G·A)].", al=envolver)
+put(ws, "D21", "No viene en el CFE. k = 1/[h³/(c·E·I) + 1.2·h/(G·A)].", al=envolver)
 ws.merge_cells("D21:H21")
 
 put(ws, "A24", "3. MATERIALES", f_sec, borde=False)
 encabezado(ws, 25, ["Material", "E (t/m²)", "G (t/m²)"])
-put(ws, "D25", "Nota / fundamento", f_enc, gris, al=centro)
+put(ws, "D25", "Nota / fundamento (no viene en el CFE)", f_enc, gris, al=centro)
 ws.merge_cells("D25:H25")
-mats = [(26, "TABIQUE", 120000, "=0.2*B26", "E del modelo (tabique rojo recocido f'm 20 kg/cm²). Gm = 0.2·Em, NTC-Mampostería 2023 ec. 2.8.6.4.1."),
-        (27, "CONCRETO", 2213594, "=B27/(2*(1+0.2))", "E del modelo (f'c 250 kg/cm²). G = E/2(1+ν), ν = 0.2."),
+mats = [(26, "TABIQUE", 120000, "=0.2*B26", "No viene en el CFE. E del modelo (tabique rojo recocido f'm 20 kg/cm²). Gm = 0.2·Em, NTC-Mampostería 2023 ec. 2.8.6.4.1."),
+        (27, "CONCRETO", 2213594, "=B27/(2*(1+0.2))", "No viene en el CFE. E del modelo (f'c 250 kg/cm²). G = E/2(1+ν), ν = 0.2."),
         (28, None, None, None, "Libre."),
         (29, None, None, None, "Libre.")]
 for r, nom, E, G, nota in mats:
@@ -235,12 +249,13 @@ for i in range(6):
     vals = [nv["nombre"], nv["h"], nv["W"], nv["xcm"], nv["ycm"], nv["bx"], nv["by"]] if nv else [None] * 7
     for j, (v, fmt) in enumerate(zip(vals, ["@", "0.00", "0.00", "0.000", "0.000", "0.000", "0.000"])):
         put(ws, f"{get_column_letter(j + 1)}{r}", v, f_in, amar, fmt, Alignment(horizontal="center"))
-    put(ws, f"H{r}", ("Del modelo de STAAD R1.2: masa del nivel (muerta + viva instantánea), centro de masa y "
-                      "dimensiones de la losa." if i == 0 else ("Igual." if nv else "Libre.")), al=envolver)
+    put(ws, f"H{r}", ("Del modelo de STAAD R1.2: masa del nivel (muerta + viva instantánea; W con cargas muertas y vivas, "
+                      "pág. 80), centro de masa (masas concentradas en los niveles, pág. 79) y dimensiones de la losa (b: "
+                      "dimensión máxima de la planta, pág. 82)." if i == 0 else ("Igual." if nv else "Libre.")), al=envolver)
 ws["A33"].comment = Comment("Nombre del nivel. En MUROS cada muro lleva el nombre del nivel de ARRIBA de su entrepiso "
                             "(muros de PB: N+3.00; muros de PA: N+6.00).", "Hoja")
 
-put(ws, "A40", "5. APLICABILIDAD (3.3.5)", f_sec, borde=False)
+put(ws, "A40", "5. APLICABILIDAD (3.3.5, pág. 78; 3.3.3, pág. 76)", f_sec, borde=False)
 for r, txt, val, fmt in [(41, "Regularidad (Regular / Irregular)", "Irregular", None),
                          (42, "Terreno (Firme / Otro)", "Otro", None)]:
     put(ws, f"A{r}", txt)
@@ -250,8 +265,11 @@ put(ws, "B43", "=MAX(B33:B38)", fmt="0.00", al=Alignment(horizontal="center"))
 put(ws, "A44", "Altura máxima para el método estático (m)")
 put(ws, "B44", '=IF(B42="Firme",IF(B41="Regular",40,30),IF(B41="Regular",30,20))', fmt="0", al=Alignment(horizontal="center"))
 put(ws, "A45", "¿Se puede usar el método estático?", f_res, verde)
-put(ws, "B45", '=IF(B43<=B44,"SÍ","NO: método dinámico (3.3.6)")', f_res, verde, al=Alignment(horizontal="center"))
+put(ws, "B45", '=IF(B43<=B44,"SÍ","NO: método dinámico (3.3.6, pág. 87)")', f_res, verde, al=Alignment(horizontal="center"))
 ws.merge_cells("B45:D45")
+put(ws, "C41", "Regularidad: 3.3.2 (págs. 74–75).", borde=False)
+put(ws, "C42", "Terreno firme: límites de 40 y 30 m (pág. 78).", borde=False)
+put(ws, "C44", "Regulares 30 m, irregulares 20 m (pág. 78).", borde=False)
 
 for rng, opciones in (("B6", '"SI,NO"'), ("B20", '"Voladizo,Empotrado"'), ("B41", '"Regular,Irregular"'),
                       ("B42", '"Firme,Otro"')):
@@ -294,14 +312,16 @@ for rng, opciones in ((f"D5:D{4 + N}", '"X,Y"'),):
 
 # ============================================================================= ESTATICO
 ws = hoja("ESTATICO", [11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11])
-put(ws, "A1", "ESTÁTICO — fuerzas, cortantes, volteo y torsión (MDOC CFE 2015, 3.3.5)", f_tit, borde=False)
+put(ws, "A1", "ESTÁTICO — fuerzas, cortantes, volteo y torsión (MDOC CFE 2015, 3.3.5, págs. 78–85 del PDF 'MDOC SISMO 2015.pdf')", f_tit, borde=False)
 put(ws, "A2", "Todo se calcula; no se captura nada en esta hoja salvo la sección 4 (opcional).", f_txt, borde=False)
 
-put(ws, "A4", "1. FUERZAS POR NIVEL Y CORTANTE POR ENTREPISO (3.3.5.1, ec. 3.10; 3.3.5.4, ec. 3.21)", f_sec, borde=False)
-encabezado(ws, 5, ["Nivel", "h (m)", "W (t)", "W·h (t·m)", "P fuerza en el nivel (t)", "V cortante del entrepiso (t)",
-                   "Δh del entrepiso (m)", "V·Δh (t·m)", "0.8 + 0.2·h/H", "Mo reducido (t·m)", "h del c.g. de arriba (m)",
-                   "Mo mínimo (t·m)", "Mo de diseño (t·m)", "x CM (m)", "y CM (m)", "b en X (m)", "b en Y (m)"])
-ws.row_dimensions[5].height = 54
+put(ws, "A4", "1. FUERZAS POR NIVEL Y CORTANTE POR ENTREPISO (3.3.5.1, ec. 3.10, pág. 80; 3.3.5.4, ec. 3.21, pág. 83)", f_sec, borde=False)
+encabezado(ws, 5, ["Nivel", "h (m)", "W (t) pág. 80", "W·h (t·m)", "P fuerza en el nivel (t) ec. 3.10 pág. 80",
+                   "V cortante del entrepiso (t)", "Δh del entrepiso (m)", "V·Δh (t·m) ec. 3.21 pág. 83",
+                   "0.8 + 0.2·h/H ec. 3.21 pág. 83", "Mo reducido (t·m) ec. 3.21 pág. 83", "h del c.g. de arriba (m) pág. 83",
+                   "Mo mínimo (t·m) pág. 83", "Mo de diseño (t·m)", "x CM (m)", "y CM (m)", "b en X (m) pág. 82",
+                   "b en Y (m) pág. 82"])
+ws.row_dimensions[5].height = 66
 cero = '0.00;-0.00;""'
 for i in range(6):
     r = 6 + i
@@ -326,21 +346,24 @@ put(ws, "B12", None, fill=verde)
 put(ws, "C12", "=SUM(C6:C11)", f_res, verde, cero)
 put(ws, "D12", "=SUM(D6:D11)", f_res, verde, cero)
 put(ws, "E12", "=SUM(E6:E11)", f_res, verde, cero)
-put(ws, "F12", "← V0 = c·WT", f_txt, verde)
+put(ws, "F12", "← V0 = c·WT (ec. 3.8, pág. 80)", f_txt, verde)
 put(ws, "A13", "c = V0/WT", f_res)
 put(ws, "B13", "=DATOS!B15", f_link, fmt="0.0000")
 put(ws, "C13", "V0 (t)", f_res)
 put(ws, "D13", "=E12", f_res, fmt="0.00")
-put(ws, "E13", "Método estático:", f_res)
+put(ws, "E13", "¿Aplica?", f_res)
 put(ws, "F13", "=DATOS!B45", f_link)
 ws.merge_cells("F13:H13")
 
-put(ws, "A16", "2. CENTRO DE TORSIÓN, EXCENTRICIDADES Y MOMENTOS TORSIONANTES (3.3.5.3, ec. 3.15 y 3.16)", f_sec, borde=False)
-encabezado(ws, 17, ["Entrepiso (nivel de arriba)", "Σk muros en X (t/m)", "y CT (m)", "Σk muros en Y (t/m)", "x CT (m)",
-                    "x de la línea de acción de V (m)", "y de la línea de acción de V (m)", "J (t·m)",
-                    "SISMO X: es (m)", "b ⟂ (m)", "e1 = 1.5es+0.05b (m)", "e2 = es−0.05b (m)", "Mt1 (t·m)", "Mt2 (t·m)",
-                    "SISMO Y: es (m)", "b ⟂ (m)", "e1 = 1.5es+0.05b (m)", "e2 = es−0.05b (m)", "Mt1 (t·m)", "Mt2 (t·m)"])
-ws.row_dimensions[17].height = 54
+put(ws, "A16", "2. CENTRO DE TORSIÓN, EXCENTRICIDADES Y MOMENTOS TORSIONANTES (3.3.5.3, ec. 3.15, pág. 81, y ec. 3.16, pág. 82)", f_sec, borde=False)
+encabezado(ws, 17, ["Entrepiso (nivel de arriba)", "Σk muros en X (t/m) no CFE", "y CT (m) no CFE", "Σk muros en Y (t/m) no CFE",
+                    "x CT (m) no CFE", "x de la línea de acción de V (m) pág. 81", "y de la línea de acción de V (m) pág. 81",
+                    "J (t·m) no CFE",
+                    "SISMO X: es (m) pág. 81", "b ⟂ (m) pág. 82", "e1 = 1.5es+0.05b (m) ec. 3.15 y 3.16", "e2 = 0.5es−0.05b (m) ec. 3.15",
+                    "Mt1 (t·m) ec. 3.15", "Mt2 (t·m) ec. 3.15",
+                    "SISMO Y: es (m) pág. 81", "b ⟂ (m) pág. 82", "e1 = 1.5es+0.05b (m) ec. 3.15 y 3.16", "e2 = 0.5es−0.05b (m) ec. 3.15",
+                    "Mt1 (t·m) ec. 3.15", "Mt2 (t·m) ec. 3.15"])
+ws.row_dimensions[17].height = 66
 rngC, rngN, rngD, rngO, rngQ = ("MUROS!$C$5:$C$204", "MUROS!$N$5:$N$204", "MUROS!$D$5:$D$204", "MUROS!$O$5:$O$204",
                                 "MUROS!$Q$5:$Q$204")
 for i in range(6):
@@ -358,30 +381,33 @@ for i in range(6):
     put(ws, f"I{r}", f'=IF(OR(A{r}="",C{r}="",G{r}=""),"",G{r}-C{r})', fmt="0.000")
     put(ws, f"J{r}", f'=IF(A{r}="","",Q{n})', fmt="0.000")
     put(ws, f"K{r}", f'=IF(I{r}="","",IF(I{r}>=0,1,-1)*(1.5*ABS(I{r})+0.05*J{r}))', fmt="0.000")
-    put(ws, f"L{r}", f'=IF(I{r}="","",IF(I{r}>=0,1,-1)*(ABS(I{r})-0.05*J{r}))', fmt="0.000")
+    put(ws, f"L{r}", f'=IF(I{r}="","",IF(I{r}>=0,1,-1)*(0.5*ABS(I{r})-0.05*J{r}))', fmt="0.000")
     put(ws, f"M{r}", f'=IF(K{r}="","",F{n}*K{r})', f_res, fmt="0.00")
     put(ws, f"N{r}", f'=IF(L{r}="","",F{n}*L{r})', f_res, fmt="0.00")
     # sismo Y: excentricidad en x, b en X
     put(ws, f"O{r}", f'=IF(OR(A{r}="",E{r}="",F{r}=""),"",F{r}-E{r})', fmt="0.000")
     put(ws, f"P{r}", f'=IF(A{r}="","",P{n})', fmt="0.000")
     put(ws, f"Q{r}", f'=IF(O{r}="","",IF(O{r}>=0,1,-1)*(1.5*ABS(O{r})+0.05*P{r}))', fmt="0.000")
-    put(ws, f"R{r}", f'=IF(O{r}="","",IF(O{r}>=0,1,-1)*(ABS(O{r})-0.05*P{r}))', fmt="0.000")
+    put(ws, f"R{r}", f'=IF(O{r}="","",IF(O{r}>=0,1,-1)*(0.5*ABS(O{r})-0.05*P{r}))', fmt="0.000")
     put(ws, f"S{r}", f'=IF(Q{r}="","",F{n}*Q{r})', f_res, fmt="0.00")
     put(ws, f"T{r}", f'=IF(R{r}="","",F{n}*R{r})', f_res, fmt="0.00")
-put(ws, "A24", "es: distancia entre el centro de torsión y la línea de acción del cortante (resultante de las P de arriba en "
-               "los centros de masa). El signo de e1 y e2 sigue al de es; si es = 0, e1 = +0.05b y e2 = −0.05b.", f_txt,
-    borde=False)
+put(ws, "A24", "es: distancia entre el centro de torsión y la línea de acción del cortante (pág. 81; resultante de las P de "
+               "arriba en los centros de masa). b: dimensión máxima de la planta perpendicular al sismo (pág. 82). El signo de "
+               "e1 y e2 sigue al de es (pág. 82); si es = 0, e1 = +0.05b y e2 = −0.05b. e1 lleva edn = 1.5·es (ec. 3.16, pág. 82).",
+    f_txt, borde=False)
+put(ws, "A25", "No vienen en el CFE: Σk, el centro de torsión con las k y J (ver LEEME). Revisión a mano (pág. 82): e de diseño no "
+               "menor que la mitad de la máxima de abajo y Mt no menor que la mitad del máximo de arriba.", f_txt, borde=False)
 
-put(ws, "A26", "3. REVISIONES (3.3.6.3 y 3.3.5.2)", f_sec, borde=False)
+put(ws, "A26", "3. REVISIONES (3.3.6.3, pág. 88)", f_sec, borde=False)
 encabezado(ws, 27, ["Concepto", "", "", "Sismo X", "Sismo Y", "Nota"])
 ws.merge_cells("A27:C27")
 ws.merge_cells("F27:J27")
 revs = [
     (28, "Cortante basal del espectral (t)", None, None, "Captura: base shear CQC de STAAD (en este modelo, 41.00 y 39.41 t).", True),
-    (29, "Cortante basal estático V0 (t)", "=$D$13", "=$D$13", "Sección 1.", False),
-    (30, "Espectral / estático", '=IF(N(D28)=0,"",D28/D29)', '=IF(N(E28)=0,"",E28/E29)', "3.3.6.3: no menor que 0.70.", False),
+    (29, "Cortante basal estático V0 (t)", "=$D$13", "=$D$13", "Sección 1 (ec. 3.8, pág. 80).", False),
+    (30, "Espectral / estático", '=IF(N(D28)=0,"",D28/D29)', '=IF(N(E28)=0,"",E28/E29)', "3.3.6.3 (pág. 88): no menor que 0.70.", False),
     (31, "Factor para escalar el espectral", '=IF(D30="","",MAX(1,0.7/D30))', '=IF(E30="","",MAX(1,0.7/E30))',
-     "Si es mayor que 1, se multiplican las fuerzas y desplazamientos del espectral.", False),
+     "3.3.6.3 (pág. 88): si es mayor que 1, se multiplican las fuerzas y desplazamientos del espectral.", False),
 ]
 for r, txt, fx, fy, nota, entrada in revs:
     put(ws, f"A{r}", txt)
@@ -395,8 +421,8 @@ for r, txt, fx, fy, nota, entrada in revs:
     put(ws, f"F{r}", nota, al=envolver)
     ws.merge_cells(f"F{r}:J{r}")
 
-put(ws, "A33", "4. PERIODO DE SCHWARTZ (opcional, 3.3.5.2 ec. 3.12): desplazamientos de los niveles con las fuerzas P", f_sec,
-    borde=False)
+put(ws, "A33", "4. PERIODO DE SCHWARTZ (opcional, 3.3.5.2, ec. 3.12, pág. 81): desplazamientos de los niveles con las fuerzas P",
+    f_sec, borde=False)
 encabezado(ws, 34, ["Nivel", "P (t)", "W (t)", "X sismo X (m)", "X sismo Y (m)", "W·X² en X", "P·X en X", "W·X² en Y",
                     "P·X en Y"])
 for i in range(6):
@@ -417,21 +443,24 @@ put(ws, "C41", '=IF(SUM(G35:G40)=0,"",2*PI()*SQRT(SUM(F35:F40)/(9.81*SUM(G35:G40
 put(ws, "D41", "Sismo Y:", f_res, verde)
 put(ws, "E41", '=IF(SUM(I35:I40)=0,"",2*PI()*SQRT(SUM(H35:H40)/(9.81*SUM(I35:I40))))', f_res, verde, "0.000")
 put(ws, "F41", "Captura X del nivel (m) de un análisis con las fuerzas P. Si Te0 sale de la meseta, se puede usar a(Te0) "
-               "en DATOS (fila 8) con la fila 6 en NO.", al=envolver)
+               "en DATOS (fila 8) con la fila 6 en NO (ec. 3.13, pág. 81).", al=envolver)
 ws.merge_cells("F41:J41")
 ws.freeze_panes = "B6"
 
 # ============================================================================= REPARTO
 ws = hoja("REPARTO", [14, 9, 6, 10, 9, 10, 11, 9, 8, 8, 9, 9, 10, 8, 8, 9, 9, 10, 10, 10, 9])
-put(ws, "A1", "REPARTO — cortante de cada muro: directo + torsión (3.3.5 paso 2; 3.3.5.3; 3.3.5.7)", f_tit, borde=False)
-put(ws, "A2", "Muro en la dirección del sismo: V·k/Σk + V·e·k·d/J. Muro perpendicular: −V·e·k·d/J. De e1 y e2 se toma el "
-              "mayor en valor absoluto; luego raíz de la suma de los cuadrados de sismo X y sismo Y, por el factor de carga.",
-    f_txt, borde=False)
+put(ws, "A1", "REPARTO — cortante de cada muro: directo + torsión (3.3.5 paso 2, pág. 79; 3.3.5.3, págs. 81–82; 3.3.5.7, pág. 85)", f_tit, borde=False)
+put(ws, "A2", "Muro en la dirección del sismo: V·k/Σk + V·e·k·d/J, no menor que el directo V·k/Σk (pág. 81). Muro perpendicular: "
+              "−V·e·k·d/J. De e1 y e2 se toma el mayor en valor absoluto.", f_txt, borde=False)
+put(ws, "A3", "Luego raíz de la suma de los cuadrados de sismo X y sismo Y (ec. 3.25, pág. 85), por el factor de carga (no viene "
+              "en el CFE). El reparto por rigideces tampoco viene en el CFE: el paso 2 (pág. 79) solo pide repartir.", f_txt,
+    borde=False)
 encabezado(ws, 4, ["Muro", "Nivel", "Dir.", "k (t/m)", "d (m)", "Σk misma dir. (t/m)", "J (t·m)", "V entrepiso (t)",
-                   "SX: e1 (m)", "SX: e2 (m)", "SX: V con e1 (t)", "SX: V con e2 (t)", "V sismo X (t)",
-                   "SY: e1 (m)", "SY: e2 (m)", "SY: V con e1 (t)", "SY: V con e2 (t)", "V sismo Y (t)",
-                   "V = √(VX²+VY²) (t)", "Vu = FC·V (t)", "% del cortante directo"])
-ws.row_dimensions[4].height = 54
+                   "SX: e1 (m) ec. 3.15", "SX: e2 (m) ec. 3.15", "SX: V con e1 (t)", "SX: V con e2 (t)",
+                   "V sismo X (t) ≥ directo, pág. 81", "SY: e1 (m) ec. 3.15", "SY: e2 (m) ec. 3.15", "SY: V con e1 (t)",
+                   "SY: V con e2 (t)", "V sismo Y (t) ≥ directo, pág. 81", "V = √(VX²+VY²) (t) ec. 3.25 pág. 85",
+                   "Vu = FC·V (t)", "% del cortante directo"])
+ws.row_dimensions[4].height = 66
 idx = "MATCH(B{r},ESTATICO!$A$18:$A$23,0)"
 for i in range(N):
     r = 5 + i
@@ -449,13 +478,13 @@ for i in range(N):
     for col, e in (("K", "I"), ("L", "J")):
         put(ws, f"{col}{r}", (f'=IF(A{r}="","",IF(C{r}="X",H{r}*D{r}/F{r}+H{r}*{e}{r}*D{r}*E{r}/G{r},'
                               f'-H{r}*{e}{r}*D{r}*E{r}/G{r}))'), fmt="0.000")
-    put(ws, f"M{r}", f'=IF(A{r}="","",MAX(ABS(K{r}),ABS(L{r})))', f_res, fmt="0.000")
+    put(ws, f"M{r}", f'=IF(A{r}="","",MAX(ABS(K{r}),ABS(L{r}),IF(C{r}="X",H{r}*D{r}/F{r},0)))', f_res, fmt="0.000")
     put(ws, f"N{r}", f'=IF(A{r}="","",INDEX(ESTATICO!$Q$18:$Q$23,{m_}))', f_link, fmt="0.000")
     put(ws, f"O{r}", f'=IF(A{r}="","",INDEX(ESTATICO!$R$18:$R$23,{m_}))', f_link, fmt="0.000")
     for col, e in (("P", "N"), ("Q", "O")):
         put(ws, f"{col}{r}", (f'=IF(A{r}="","",IF(C{r}="Y",H{r}*D{r}/F{r}+H{r}*{e}{r}*D{r}*E{r}/G{r},'
                               f'-H{r}*{e}{r}*D{r}*E{r}/G{r}))'), fmt="0.000")
-    put(ws, f"R{r}", f'=IF(A{r}="","",MAX(ABS(P{r}),ABS(Q{r})))', f_res, fmt="0.000")
+    put(ws, f"R{r}", f'=IF(A{r}="","",MAX(ABS(P{r}),ABS(Q{r}),IF(C{r}="Y",H{r}*D{r}/F{r},0)))', f_res, fmt="0.000")
     put(ws, f"S{r}", f'=IF(A{r}="","",SQRT(M{r}^2+R{r}^2))', fmt="0.000")
     put(ws, f"T{r}", f'=IF(A{r}="","",DATOS!$B$19*S{r})', f_res, verde, "0.000")
     put(ws, f"U{r}", f'=IF(A{r}="","",D{r}/F{r})', fmt="0.0%")
