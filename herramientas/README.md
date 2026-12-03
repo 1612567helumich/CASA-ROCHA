@@ -49,6 +49,12 @@ Orden para rehacer el DXF: `quitar_ejes_sin_muro.py` → `agregar_ejes_auxiliare
 
 **e2k vigente:** `entregables/001_EST_CROCHA_R1.3.e2k` (1 dic) = la R1.2 de la corrida del Libro1 (17 muros de concreto en PA, dalas de 25 en los ejes 12 y 14, 3 columnas de 20x30 en PB, losas F2 y F4 en sentido horario, sin el hueco A3) más los arreglos de la otra sesión (punto 53, muro del lavado, K1 en diseño). El R1.2 anterior (el de la corrida del 30 nov) es `git show 5afddae:entregables/001_EST_CROCHA_R1.2.e2k`; las intermedias R1.3 (2f0a0f9), R1.4 (e9be93d) y R1.6 (1e6313a) también están en git.
 
+## Análisis sísmico estático
+
+| Script | Para qué |
+|---|---|
+| `hoja_estatico.py MODELO.e2k story_forces.json SALIDA.xlsx` | Hoja de Excel del método estático (MDOC CFE 2015, 3.3.5) con todo en fórmulas: coeficiente V0/WT (directo, o con a, Q', α, R, ρ y Acd, ec. 3.8 y 3.3.2.4), fuerzas por nivel (ec. 3.10), cortante y volteo reducido por entrepiso (ec. 3.21), rigidez de cada muro (flexión + cortante; tabique con Gm = 0.2 Em, NTC-M 2.8.6.4.1), centro de torsión, excentricidades de diseño y momentos torsionantes (ec. 3.15 y 3.16), cortante de cada muro (directo + torsión, el peor de e1 y e2, sismo X y Y combinados por la raíz de la suma de cuadrados, ec. 3.25, por el factor de carga), periodo de Schwartz (ec. 3.12) y revisión del cortante del espectral contra el 70% del estático (3.3.6.3). Sale llenada con el modelo de STAAD R1.2: pesos y centros de masa por nivel, dimensiones de las losas y los 67 tramos de muro de altura completa. Sale `entregables/001_ANALISIS_ESTATICO_CROCHA_R1.0.xlsx`. |
+
 ## Modelo de STAAD
 
 | Script | Para qué |
