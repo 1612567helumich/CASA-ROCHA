@@ -4,12 +4,16 @@ apoyos, diafragmas, cargas, masa, espectros, torsión accidental, combinaciones 
 Ejes: STAAD X = x de ETABS, STAAD Y = z de ETABS (vertical, hacia arriba), STAAD Z = −y de ETABS.
 Unidades: METER MTON (las fuerzas de ETABS vienen en kgf y se dividen entre 1000).
 
-Malla (con nodos compartidos, como el automesh de ETABS):
-- Líneas de malla en planta = todas las x y todas las y de los puntos del modelo. Las que quedan a menos de
-  TOL_JUNTA se juntan en una sola (el punto se mueve ≤ TOL_JUNTA/2). Después se subdividen a ≤ H.
-- Alturas de malla = las z de los muros (0, 0.9, 2.1, 3.0, 3.9, 4.1, 5.1, 6.0) subdivididas a ≤ H.
-- Muros (PANEL): placas de 4 nodos en esa cuadrícula. Losas (FLOOR): celdas de la cuadrícula dentro del
-  polígono y fuera de los huecos. Vigas y columnas: se parten en cada línea de malla que cruzan.
+Malla (con nodos compartidos; MALLA = "local", la de siempre):
+- Coordenadas a menos de TOL_JUNTA (4 cm) se juntan en una (se mueve lo que menos objetos usa, ≤ 5 cm).
+- Cada muro y cada losa lleva su propia cuadrícula: sus líneas propias (orillas, extremos de vigas, muros y
+  columnas que caen en ella, cruces entre todo eso) más una retícula a cada H (1.0 m) que no quede pegada a
+  una línea propia. Las alturas de los muros son las mismas en todo el modelo (0, 0.9, 2.1, 3.0, 3.9, 4.1, 5.1,
+  6.0 y a cada H). Donde una cara recibe en su orilla nodos de la vecina que ella no tiene, esa celda se parte
+  (cuadrilátero + triángulo o abanico) para que todo quede conectado. Las líneas no cruzan todo el edificio.
+- Vigas y columnas se parten en todos los nodos que caen sobre ellas.
+- Se revisa que no queden nodos colgados ni placas repetidas y que cada muro y cada losa sume su área exacta.
+- MALLA = "global" hace la malla anterior (todas las líneas cruzan todo; más placas y tiras delgadas).
 - Apoyos: empotrados todos los nodos en z = 0 (ETABS empotra la base con ADDRESTRAINT en los muros).
 - Diafragmas: SLAVE ZX por nivel con los nodos de las losas y los puntos con DIAPH; el maestro es el nodo
   más cercano al centro de masa del nivel.
@@ -36,9 +40,12 @@ import argparse
 import json
 import math
 import re
-from collections import OrderedDict, defaultdict
+from collections import Counter, OrderedDict, defaultdict
 
-H = 0.5            # tamaño máximo de elemento (m)
+H = 1.0            # tamaño de elemento (m): la retícula de la malla local va a cada H
+MALLA = "local"    # "local": cada muro y cada losa con su propia cuadrícula y transiciones en las orillas;
+                   # "global": las líneas de todo el modelo cruzan todo (más placas y tiras delgadas)
+DELTA = 0.25       # malla local: una línea de la retícula se quita si queda a menos de DELTA·H de una línea propia
 TOL_JUNTA = 0.04   # líneas de malla a menos de esto se juntan (m); el punto se mueve ≤ 1.25·TOL_JUNTA
 
 
@@ -254,10 +261,12 @@ class E2K:
 
 
 # ======================================================================= utilidades
-def juntar(vals, tol, span_max=None):
+def juntar(vals, tol, span_max=None, peso=None):
     """Junta valores que quedan a menos de tol (en cadena). Si una cadena abarca más de span_max se parte en su
-    hueco más grande. El representante es el valor del grupo más cercano a la mitad del grupo (prefiere los
-    redondos a mm). Devuelve {valor: representante} y los grupos de más de un valor."""
+    hueco más grande. El representante es el valor del grupo que usan más objetos (peso); si empatan, el más
+    cercano a la mitad del grupo (prefiere los redondos a mm). Así se mueve lo que menos objetos tiene.
+    Devuelve {valor: representante} y los grupos de más de un valor."""
+    peso = peso or {}
     span_max = 1.25 * tol if span_max is None else span_max
     vals = sorted(set(vals))
     cadenas, act = [], [vals[0]]
@@ -280,7 +289,7 @@ def juntar(vals, tol, span_max=None):
     rep = {}
     for g in grupos:
         mid = (g[0] + g[-1]) / 2
-        r = min(g, key=lambda v: (round(abs(v - mid), 4), abs(v * 1000 - round(v * 1000)) > 1e-6))
+        r = min(g, key=lambda v: (-peso.get(v, 0), round(abs(v - mid), 4), abs(v * 1000 - round(v * 1000)) > 1e-6))
         for v in g:
             rep[v] = r
     return rep, [g for g in grupos if len(g) > 1]
@@ -391,6 +400,69 @@ def remuestrear(datos):
     return out, err
 
 
+def area_poligono(P):
+    """Área de un polígono plano en 3D (método de Newell)."""
+    nx = ny = nz = 0.0
+    for (x1, y1, z1), (x2, y2, z2) in zip(P, P[1:] + P[:1]):
+        nx += (y1 - y2) * (z1 + z2)
+        ny += (z1 - z2) * (x1 + x2)
+        nz += (x1 - x2) * (y1 + y2)
+    return 0.5 * math.sqrt(nx * nx + ny * ny + nz * nz)
+
+
+def calidad(P):
+    """Relación de forma de una placa: lado mayor² / área (rectángulo a×b: a/b); triángulo: lado mayor² / (2·área)
+    (equilátero 1.15, rectángulo isósceles 2)."""
+    lados = [math.dist(a, b) for a, b in zip(P, P[1:] + P[:1])]
+    A = area_poligono([tuple(p) + (0.0,) * (3 - len(p)) for p in P])
+    if A < 1e-12:
+        return float("inf")
+    return max(lados) ** 2 / (A * (2 if len(P) == 3 else 1))
+
+
+def convexo(P):
+    s = None
+    for i in range(len(P)):
+        (x1, y1), (x2, y2), (x3, y3) = P[i - 1], P[i], P[(i + 1) % len(P)]
+        c = (x2 - x1) * (y3 - y2) - (y2 - y1) * (x3 - x2)
+        if abs(c) < 1e-12:
+            return False
+        if s is None:
+            s = c > 0
+        elif (c > 0) != s:
+            return False
+    return True
+
+
+def partir_celda(anillo, esquinas, centro):
+    """Celda rectangular con nodos de más en sus lados (anillo en sentido antihorario, esquinas = índices de las 4
+    esquinas). Sin nodos de más: un cuadrilátero. Con uno: cuadrilátero + triángulo (el reparto con mejor forma).
+    Con más: abanico desde el centro, juntando de a dos los triángulos de cada esquina cuando quedan bien."""
+    n = len(anillo)
+    if n == 4:
+        return [anillo]
+    if n == 5:
+        h = next(i for i in range(5) if i not in esquinas)
+        r = anillo[h:] + anillo[:h]          # r[0] = el nodo de más; r[1] y r[4] sus vecinos en el lado
+        ops = [[[r[0], r[1], r[2], r[3]], [r[3], r[4], r[0]]],
+               [[r[4], r[0], r[2], r[3]], [r[0], r[1], r[2]]]]
+        ops = [o for o in ops if convexo(o[0])]
+        return min(ops, key=lambda o: max(calidad(e) for e in o))
+    tri = [[centro, anillo[i], anillo[(i + 1) % n]] for i in range(n)]
+    usado = [False] * n
+    out = []
+    for j in esquinas:
+        a, b = (j - 1) % n, j
+        if usado[a] or usado[b]:
+            continue
+        q = [centro, anillo[(j - 1) % n], anillo[j], anillo[(j + 1) % n]]
+        if convexo(q) and calidad(q) <= max(calidad(tri[a]), calidad(tri[b])) * 1.5:
+            out.append(q)
+            usado[a] = usado[b] = True
+    out += [t for i, t in enumerate(tri) if not usado[i]]
+    return out
+
+
 # ======================================================================= conversión
 def convertir(e2k_path, std_path, fuerzas_json=None):
     m = E2K(e2k_path)
@@ -418,27 +490,29 @@ def convertir(e2k_path, std_path, fuerzas_json=None):
             aviso(f"área {n} ({st}) tipo {tipo} sin equivalente: se omite")
 
     # ---------- líneas de malla en planta (juntadas) y alturas
-    xs, ys, zs = set(), set(), set()
+    xs, ys, zs = Counter(), Counter(), set()   # cuántos objetos usan cada x y cada y
     for (n, st), o in lineas.items():
-        for p, of in ((o["p1"], 0), (o["p2"], o["off"])):
-            xs.add(m.pts[p][0]); ys.add(m.pts[p][1]); zs.add(round(m.z(p, st, of), 4))
+        ps = ((o["p1"], 0), (o["p2"], o["off"]))
+        xs.update({m.pts[p][0] for p, of in ps}); ys.update({m.pts[p][1] for p, of in ps})
+        zs.update(round(m.z(p, st, of), 4) for p, of in ps)
     for (n, st), o in areas.items():
-        for p, of in zip(o["ps"], o["offs"]):
-            xs.add(m.pts[p][0]); ys.add(m.pts[p][1]); zs.add(round(m.z(p, st, of), 4))
+        ps = list(zip(o["ps"], o["offs"]))
+        xs.update({m.pts[p][0] for p, of in ps}); ys.update({m.pts[p][1] for p, of in ps})
+        zs.update(round(m.z(p, st, of), 4) for p, of in ps)
     for (p, st), d in m.pasg.items():
         if p in m.pts and ("DIAPH" in d or "RESTRAINT" in d):
-            xs.add(m.pts[p][0]); ys.add(m.pts[p][1])
+            xs[m.pts[p][0]] += 0; ys[m.pts[p][1]] += 0
     for p, st, lc, fz in m.ptload:
-        xs.add(m.pts[p][0]); ys.add(m.pts[p][1])
-    rx, gx = juntar(xs, TOL_JUNTA)
-    ry, gy = juntar(ys, TOL_JUNTA)
+        xs[m.pts[p][0]] += 0; ys[m.pts[p][1]] += 0
+    rx, gx = juntar(list(xs), TOL_JUNTA, peso=xs)
+    ry, gy = juntar(list(ys), TOL_JUNTA, peso=ys)
     rep["x_juntadas"] = gx
     rep["y_juntadas"] = gy
     rep["movimiento_max_m"] = max([abs(v - r) for v, r in list(rx.items()) + list(ry.items())] or [0])
-    X = lambda v: rx[v]
-    Y = lambda v: ry[v]
-    XL = refinar(sorted(set(rx.values())), H)
-    YL = refinar(sorted(set(ry.values())), H)
+    X = lambda v: round(rx[v], 4)   # todo a 4 decimales, igual que las claves de los nodos
+    Y = lambda v: round(ry[v], 4)
+    XL = refinar(sorted({round(v, 4) for v in rx.values()}), H)
+    YL = refinar(sorted({round(v, 4) for v in ry.values()}), H)
     ZL = refinar(sorted(zs), H)
 
     def entre(lin, a, b):
@@ -455,83 +529,326 @@ def convertir(e2k_path, std_path, fuerzas_json=None):
         nodos.setdefault(k, None)
         return k
 
-    # ---------- placas de muros
-    placas = []
-    for (n, st), o in sorted(areas.items()):
-        if o["tipo"] != "PANEL":
-            continue
-        pts = [(X(m.pts[p][0]), Y(m.pts[p][1]), round(m.z(p, st, of), 4)) for p, of in zip(o["ps"], o["offs"])]
-        xs_ = sorted({p[0] for p in pts}); ys_ = sorted({p[1] for p in pts}); zs_ = sorted({p[2] for p in pts})
-        if len(pts) != 4 or len(zs_) != 2 or (len(xs_) == 1) == (len(ys_) == 1):
-            aviso(f"muro {n} ({st}) no es un rectángulo vertical tras juntar líneas: se omite")
-            continue
-        z0, z1 = zs_
-        if len(ys_) == 1:
-            c, s0, s1, ss = ys_[0], xs_[0], xs_[-1], XL
-            P = (lambda c: (lambda s, z: (s, c, z)))(c)
-        else:
-            c, s0, s1, ss = xs_[0], ys_[0], ys_[-1], YL
-            P = (lambda c: (lambda s, z: (c, s, z)))(c)
-        S = entre(ss, s0, s1)
-        Z = entre(ZL, z0, z1)
-        for a, b in zip(S, S[1:]):
-            for za, zb in zip(Z, Z[1:]):
-                ks = [nodo(*P(a, za)), nodo(*P(b, za)), nodo(*P(b, zb)), nodo(*P(a, zb))]
-                placas.append(dict(nodes=ks, sec=o["sec"], obj=n, st=st, pier=o["pier"], kind="muro"))
+    if MALLA == "global":
+        # ---------- placas de muros
+        placas = []
+        for (n, st), o in sorted(areas.items()):
+            if o["tipo"] != "PANEL":
+                continue
+            pts = [(X(m.pts[p][0]), Y(m.pts[p][1]), round(m.z(p, st, of), 4)) for p, of in zip(o["ps"], o["offs"])]
+            xs_ = sorted({p[0] for p in pts}); ys_ = sorted({p[1] for p in pts}); zs_ = sorted({p[2] for p in pts})
+            if len(pts) != 4 or len(zs_) != 2 or (len(xs_) == 1) == (len(ys_) == 1):
+                aviso(f"muro {n} ({st}) no es un rectángulo vertical tras juntar líneas: se omite")
+                continue
+            z0, z1 = zs_
+            if len(ys_) == 1:
+                c, s0, s1, ss = ys_[0], xs_[0], xs_[-1], XL
+                P = (lambda c: (lambda s, z: (s, c, z)))(c)
+            else:
+                c, s0, s1, ss = xs_[0], ys_[0], ys_[-1], YL
+                P = (lambda c: (lambda s, z: (c, s, z)))(c)
+            S = entre(ss, s0, s1)
+            Z = entre(ZL, z0, z1)
+            for a, b in zip(S, S[1:]):
+                for za, zb in zip(Z, Z[1:]):
+                    ks = [nodo(*P(a, za)), nodo(*P(b, za)), nodo(*P(b, zb)), nodo(*P(a, zb))]
+                    placas.append(dict(nodes=ks, sec=o["sec"], obj=n, st=st, pier=o["pier"], kind="muro"))
 
-    # ---------- placas de losas
-    huecos = defaultdict(list)
-    for (n, st), o in areas.items():
-        if o["opening"]:
-            huecos[st].append([(X(m.pts[p][0]), Y(m.pts[p][1])) for p in o["ps"]])
-    for (n, st), o in sorted(areas.items()):
-        if o["tipo"] != "FLOOR" or o["opening"]:
-            continue
-        z = round(m.elev[st], 4)
-        assert all(of == 0 and abs(m.pts[p][2]) < 1e-9 for p, of in zip(o["ps"], o["offs"])), ("losa inclinada", n)
-        poly = [(X(m.pts[p][0]), Y(m.pts[p][1])) for p in o["ps"]]
-        bx = entre(XL, min(p[0] for p in poly), max(p[0] for p in poly))
-        by = entre(YL, min(p[1] for p in poly), max(p[1] for p in poly))
-        n_el = 0
-        for xa, xb in zip(bx, bx[1:]):
-            for ya, yb in zip(by, by[1:]):
-                cx, cy = (xa + xb) / 2, (ya + yb) / 2
-                if not dentro(cx, cy, poly) or any(dentro(cx, cy, h) for h in huecos[st]):
+        # ---------- placas de losas
+        huecos = defaultdict(list)
+        for (n, st), o in areas.items():
+            if o["opening"]:
+                huecos[st].append([(X(m.pts[p][0]), Y(m.pts[p][1])) for p in o["ps"]])
+        for (n, st), o in sorted(areas.items()):
+            if o["tipo"] != "FLOOR" or o["opening"]:
+                continue
+            z = round(m.elev[st], 4)
+            assert all(of == 0 and abs(m.pts[p][2]) < 1e-9 for p, of in zip(o["ps"], o["offs"])), ("losa inclinada", n)
+            poly = [(X(m.pts[p][0]), Y(m.pts[p][1])) for p in o["ps"]]
+            bx = entre(XL, min(p[0] for p in poly), max(p[0] for p in poly))
+            by = entre(YL, min(p[1] for p in poly), max(p[1] for p in poly))
+            n_el = 0
+            for xa, xb in zip(bx, bx[1:]):
+                for ya, yb in zip(by, by[1:]):
+                    cx, cy = (xa + xb) / 2, (ya + yb) / 2
+                    if not dentro(cx, cy, poly) or any(dentro(cx, cy, h) for h in huecos[st]):
+                        continue
+                    ks = [nodo(xa, ya, z), nodo(xb, ya, z), nodo(xb, yb, z), nodo(xa, yb, z)]
+                    placas.append(dict(nodes=ks, sec=o["sec"], obj=n, st=st, pier=None, kind="losa", diaph=o["diaph"]))
+                    n_el += 1
+            if n_el == 0:
+                aviso(f"losa {n} ({st}) sin elementos")
+
+        # ---------- barras (vigas partidas en las líneas de malla, columnas en las alturas)
+        barras = []
+        for (n, st), o in sorted(lineas.items()):
+            p1, p2 = o["p1"], o["p2"]
+            A = (X(m.pts[p1][0]), Y(m.pts[p1][1]), round(m.z(p1, st, 0), 4))
+            B = (X(m.pts[p2][0]), Y(m.pts[p2][1]), round(m.z(p2, st, o["off"]), 4))
+            Ltot = math.dist(A, B)
+            if Ltot < 1e-6:
+                aviso(f"barra {n} ({st}) de largo cero tras juntar líneas: se omite")
+                continue
+            dx, dy, dz = (abs(A[i] - B[i]) > 1e-6 for i in range(3))
+            if dx and not dy and not dz:
+                cortes = [(v, A[1], A[2]) for v in entre(XL, A[0], B[0])]
+            elif dy and not dx and not dz:
+                cortes = [(A[0], v, A[2]) for v in entre(YL, A[1], B[1])]
+            elif dz and not dx and not dy:
+                cortes = [(A[0], A[1], v) for v in entre(ZL, A[2], B[2])]
+            else:
+                cortes = [A, B]
+                aviso(f"barra {n} ({st}) inclinada: no se parte")
+            cortes = sorted(set(cortes), key=lambda p: math.dist(A, p))
+            invertida = o["tipo"] == "COLUMN" and A[2] > B[2]   # columnas de abajo hacia arriba
+            if invertida:
+                cortes = cortes[::-1]
+                A, B = B, A
+            for a, b in zip(cortes, cortes[1:]):
+                barras.append(dict(a=nodo(*a), b=nodo(*b), sec=o["sec"], obj=n, st=st, tipo=o["tipo"], card=o["card"],
+                                   pier=o["pier"], s0=math.dist(A, a), s1=math.dist(A, b), L=Ltot, invertida=invertida))
+
+    else:
+        placas, barras = [], []
+        huecos = defaultdict(list)
+        for (n, st), o in areas.items():
+            if o["opening"]:
+                huecos[st].append([(round(X(m.pts[p][0]), 4), round(Y(m.pts[p][1]), 4)) for p in o["ps"]])
+
+        def seg3(a, b):
+            d = [i for i in range(3) if abs(a[i] - b[i]) > 1e-9]
+            if len(d) != 1:
+                return None
+            i = d[0]
+            return (i, tuple(round(a[j], 4) for j in range(3) if j != i), round(min(a[i], b[i]), 4),
+                    round(max(a[i], b[i]), 4))
+
+        def punto(i, fijos, t):
+            p = list(fijos)
+            p.insert(i, t)
+            return tuple(p)
+
+        caras, segs = [], []
+        for (n, st), o in sorted(areas.items()):
+            if o["tipo"] == "PANEL":
+                pts = [clave(X(m.pts[p][0]), Y(m.pts[p][1]), m.z(p, st, of)) for p, of in zip(o["ps"], o["offs"])]
+                xs_ = sorted({p[0] for p in pts}); ys_ = sorted({p[1] for p in pts}); zs_ = sorted({p[2] for p in pts})
+                if len(pts) != 4 or len(zs_) != 2 or (len(xs_) == 1) == (len(ys_) == 1):
+                    aviso(f"muro {n} ({st}) no es un rectángulo vertical tras juntar líneas: se omite")
                     continue
-                ks = [nodo(xa, ya, z), nodo(xb, ya, z), nodo(xb, yb, z), nodo(xa, yb, z)]
-                placas.append(dict(nodes=ks, sec=o["sec"], obj=n, st=st, pier=None, kind="losa", diaph=o["diaph"]))
-                n_el += 1
-        if n_el == 0:
-            aviso(f"losa {n} ({st}) sin elementos")
+                z0, z1 = zs_
+                if len(ys_) == 1:
+                    cara = dict(kind="muro", eje=0, c=ys_[0], s0=xs_[0], s1=xs_[-1], z0=z0, z1=z1)
+                    a3 = (lambda c: (lambda u, v: (u, c, v)))(ys_[0])
+                else:
+                    cara = dict(kind="muro", eje=1, c=xs_[0], s0=ys_[0], s1=ys_[-1], z0=z0, z1=z1)
+                    a3 = (lambda c: (lambda u, v: (c, u, v)))(xs_[0])
+                cara.update(a3=a3, sec=o["sec"], obj=n, st=st, pier=o["pier"])
+                caras.append(cara)
+                c0, c1 = cara["s0"], cara["s1"]
+                for a, b in (((c0, z0), (c1, z0)), ((c0, z1), (c1, z1)), ((c0, z0), (c0, z1)), ((c1, z0), (c1, z1))):
+                    segs.append(seg3(a3(*a), a3(*b)))
+            elif o["tipo"] == "FLOOR" or o["opening"]:
+                z = round(m.elev[st], 4)
+                assert all(of == 0 and abs(m.pts[p][2]) < 1e-9 for p, of in zip(o["ps"], o["offs"])), ("losa inclinada", n)
+                poly = [(round(X(m.pts[p][0]), 4), round(Y(m.pts[p][1]), 4)) for p in o["ps"]]
+                for a, b in zip(poly, poly[1:] + poly[:1]):
+                    sg = seg3(a + (z,), b + (z,))
+                    if sg:
+                        segs.append(sg)
+                if not o["opening"]:
+                    caras.append(dict(kind="losa", z=z, poly=poly, huecos=huecos[st], a3=(lambda z: (lambda u, v: (u, v, z)))(z),
+                                      sec=o["sec"], obj=n, st=st, pier=None, diaph=o["diaph"]))
+        geo_barras = []
+        for (n, st), o in sorted(lineas.items()):
+            p1, p2 = o["p1"], o["p2"]
+            A = clave(X(m.pts[p1][0]), Y(m.pts[p1][1]), m.z(p1, st, 0))
+            B = clave(X(m.pts[p2][0]), Y(m.pts[p2][1]), m.z(p2, st, o["off"]))
+            if math.dist(A, B) < 1e-6:
+                aviso(f"barra {n} ({st}) de largo cero tras juntar líneas: se omite")
+                continue
+            sg = seg3(A, B)
+            if sg is None:
+                aviso(f"barra {n} ({st}) inclinada: no se parte")
+            else:
+                segs.append(sg)
+            geo_barras.append((n, st, o, A, B))
 
-    # ---------- barras (vigas partidas en las líneas de malla, columnas en las alturas)
-    barras = []
-    for (n, st), o in sorted(lineas.items()):
-        p1, p2 = o["p1"], o["p2"]
-        A = (X(m.pts[p1][0]), Y(m.pts[p1][1]), round(m.z(p1, st, 0), 4))
-        B = (X(m.pts[p2][0]), Y(m.pts[p2][1]), round(m.z(p2, st, o["off"]), 4))
-        Ltot = math.dist(A, B)
-        if Ltot < 1e-6:
-            aviso(f"barra {n} ({st}) de largo cero tras juntar líneas: se omite")
-            continue
-        dx, dy, dz = (abs(A[i] - B[i]) > 1e-6 for i in range(3))
-        if dx and not dy and not dz:
-            cortes = [(v, A[1], A[2]) for v in entre(XL, A[0], B[0])]
-        elif dy and not dx and not dz:
-            cortes = [(A[0], v, A[2]) for v in entre(YL, A[1], B[1])]
-        elif dz and not dx and not dy:
-            cortes = [(A[0], A[1], v) for v in entre(ZL, A[2], B[2])]
-        else:
-            cortes = [A, B]
-            aviso(f"barra {n} ({st}) inclinada: no se parte")
-        cortes = sorted(set(cortes), key=lambda p: math.dist(A, p))
-        invertida = o["tipo"] == "COLUMN" and A[2] > B[2]   # columnas de abajo hacia arriba
-        if invertida:
-            cortes = cortes[::-1]
-            A, B = B, A
-        for a, b in zip(cortes, cortes[1:]):
-            barras.append(dict(a=nodo(*a), b=nodo(*b), sec=o["sec"], obj=n, st=st, tipo=o["tipo"], card=o["card"],
-                               pier=o["pier"], s0=math.dist(A, a), s1=math.dist(A, b), L=Ltot, invertida=invertida))
+        # puntos duros: extremos de todo y cruces entre segmentos (vigas, orillas de muros y de losas, columnas)
+        duros = set()
+        for i, fj, lo, hi in segs:
+            duros.add(punto(i, fj, lo))
+            duros.add(punto(i, fj, hi))
+        por_eje = defaultdict(list)
+        for sg in segs:
+            por_eje[sg[0]].append(sg)
+        for i in range(3):
+            for j in range(i + 1, 3):
+                k = 3 - i - j
+                oi = [a for a in range(3) if a != i]
+                oj = [a for a in range(3) if a != j]
+                cub = defaultdict(list)
+                for sg in por_eje[j]:
+                    cub[sg[1][oj.index(k)]].append((sg[1][oj.index(i)], sg))
+                for v in cub.values():
+                    v.sort()
+                for sg in por_eje[i]:
+                    kv, aj = sg[1][oi.index(k)], sg[1][oi.index(j)]
+                    lst = cub.get(kv)
+                    if not lst:
+                        continue
+                    import bisect as _b
+                    a = _b.bisect_left(lst, (sg[2] - 1e-6,))
+                    while a < len(lst) and lst[a][0] <= sg[3] + 1e-6:
+                        bi, sj = lst[a]
+                        if sj[2] - 1e-6 <= aj <= sj[3] + 1e-6:
+                            p = [0.0, 0.0, 0.0]
+                            p[i], p[j], p[k] = bi, aj, kv
+                            duros.add(tuple(round(t, 4) for t in p))
+                        a += 1
+        for (p, st), d in m.pasg.items():
+            if "DIAPH" in d and p in m.pts:
+                duros.add(clave(X(m.pts[p][0]), Y(m.pts[p][1]), m.elev[st] - m.pts[p][2]))
+        for p, st, lc, fz in m.ptload:
+            duros.add(clave(X(m.pts[p][0]), Y(m.pts[p][1]), m.elev[st] - m.pts[p][2]))
+        duros_z, duros_y, duros_x = defaultdict(list), defaultdict(list), defaultdict(list)
+        for d in duros:
+            duros_z[d[2]].append(d)
+            duros_y[d[1]].append(d)
+            duros_x[d[0]].append(d)
+
+        def en_borde(x, y, poly):
+            for (x1, y1), (x2, y2) in zip(poly, poly[1:] + poly[:1]):
+                if min(x1, x2) - 1e-6 <= x <= max(x1, x2) + 1e-6 and min(y1, y2) - 1e-6 <= y <= max(y1, y2) + 1e-6:
+                    return True
+            return False
+
+        def lineas_cara(duras, lo, hi):
+            """Líneas propias (duras) + retícula a cada H que no quede pegada a una propia."""
+            duras = sorted({round(v, 4) for v in duras if lo - 1e-6 <= v <= hi + 1e-6} | {round(lo, 4), round(hi, 4)})
+            ret = [round(k * H, 4) for k in range(math.ceil(lo / H + 1e-9), math.floor(hi / H - 1e-9) + 1)]
+            ret = [r for r in ret if min(abs(r - d) for d in duras) >= DELTA * H - 1e-9]
+            return sorted(set(duras) | set(ret))
+
+        celdas = []
+        for cara in caras:
+            if cara["kind"] == "losa":
+                poly, z = cara["poly"], cara["z"]
+                pts = [d for d in duros_z.get(z, []) if dentro(d[0], d[1], poly) or en_borde(d[0], d[1], poly)]
+                xs_ = [p[0] for p in poly]; ys_ = [p[1] for p in poly]
+                U = lineas_cara([d[0] for d in pts] + xs_, min(xs_), max(xs_))
+                V = lineas_cara([d[1] for d in pts] + ys_, min(ys_), max(ys_))
+                n_el = 0
+                for ua, ub in zip(U, U[1:]):
+                    for va, vb in zip(V, V[1:]):
+                        cx, cy = (ua + ub) / 2, (va + vb) / 2
+                        if not dentro(cx, cy, poly) or any(dentro(cx, cy, h_) for h_ in cara["huecos"]):
+                            continue
+                        celdas.append((cara, ua, ub, va, vb))
+                        n_el += 1
+                if n_el == 0:
+                    aviso(f"losa {cara['obj']} ({cara['st']}) sin elementos")
+            else:
+                if cara["eje"] == 0:
+                    pts = [d for d in duros_y.get(cara["c"], []) if cara["s0"] - 1e-6 <= d[0] <= cara["s1"] + 1e-6
+                           and cara["z0"] - 1e-6 <= d[2] <= cara["z1"] + 1e-6]
+                    us = [d[0] for d in pts]
+                else:
+                    pts = [d for d in duros_x.get(cara["c"], []) if cara["s0"] - 1e-6 <= d[1] <= cara["s1"] + 1e-6
+                           and cara["z0"] - 1e-6 <= d[2] <= cara["z1"] + 1e-6]
+                    us = [d[1] for d in pts]
+                U = lineas_cara(us, cara["s0"], cara["s1"])
+                V = entre(ZL, cara["z0"], cara["z1"])
+                for ua, ub in zip(U, U[1:]):
+                    for va, vb in zip(V, V[1:]):
+                        celdas.append((cara, ua, ub, va, vb))
+        for cara, ua, ub, va, vb in celdas:
+            for u, v in ((ua, va), (ub, va), (ub, vb), (ua, vb)):
+                nodo(*cara["a3"](u, v))
+        for n, st, o, A, B in geo_barras:
+            nodo(*A)
+            nodo(*B)
+        idx = defaultdict(list)
+        for k in nodos:
+            idx[(0, k[1], k[2])].append(k[0])
+            idx[(1, k[0], k[2])].append(k[1])
+            idx[(2, k[0], k[1])].append(k[2])
+        for v in idx.values():
+            v.sort()
+        import bisect
+
+        def en_lado(a, b):
+            """Nodos que quedan estrictamente dentro del lado a–b (alineado a un eje), en orden de a a b."""
+            i = next(t for t in range(3) if abs(a[t] - b[t]) > 1e-9)
+            fj = tuple(a[t] for t in range(3) if t != i)
+            lst = idx.get((i,) + fj, [])
+            lo, hi = sorted((a[i], b[i]))
+            vals = lst[bisect.bisect_right(lst, lo + 1e-6):bisect.bisect_left(lst, hi - 1e-6)]
+            if a[i] > b[i]:
+                vals = vals[::-1]
+            return [punto(i, fj, t) for t in vals]
+
+        n_trans = 0
+        for cara, ua, ub, va, vb in celdas:
+            a3 = cara["a3"]
+            c2 = [(ua, va), (ub, va), (ub, vb), (ua, vb)]
+            c3 = [clave(*a3(u, v)) for u, v in c2]
+            anillo3, esq = [], []
+            for t in range(4):
+                esq.append(len(anillo3))
+                anillo3.append(c3[t])
+                anillo3 += en_lado(c3[t], c3[(t + 1) % 4])
+            # a 2D de la cara
+            if cara["kind"] == "losa":
+                a2 = lambda p: (p[0], p[1])
+            elif cara["eje"] == 0:
+                a2 = lambda p: (p[0], p[2])
+            else:
+                a2 = lambda p: (p[1], p[2])
+            anillo2 = [a2(p) for p in anillo3]
+            cen2 = ((ua + ub) / 2, (va + vb) / 2)
+            de2a3 = dict(zip(anillo2, anillo3))
+            elems = partir_celda(anillo2, esq, cen2)
+            if len(anillo2) > 4:
+                n_trans += 1
+            for e in elems:
+                ks = [de2a3[p] if p in de2a3 else nodo(*a3(*p)) for p in e]
+                d = dict(nodes=ks, sec=cara["sec"], obj=cara["obj"], st=cara["st"], pier=cara["pier"], kind=cara["kind"])
+                if cara["kind"] == "losa":
+                    d["diaph"] = cara["diaph"]
+                placas.append(d)
+        rep["celdas_con_transicion"] = n_trans
+
+        def area2(P):
+            return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(P, P[1:] + P[:1]))) / 2
+
+        suma = defaultdict(float)
+        for pl in placas:
+            suma[(pl["obj"], pl["st"])] += area_poligono(pl["nodes"])
+        malas = []
+        for cara in caras:
+            if cara["kind"] == "muro":
+                A = (cara["s1"] - cara["s0"]) * (cara["z1"] - cara["z0"])
+            else:
+                A = area2(cara["poly"]) - sum(area2(h_) for h_ in cara["huecos"]
+                                              if dentro(sum(p[0] for p in h_) / len(h_), sum(p[1] for p in h_) / len(h_), cara["poly"]))
+            if abs(suma[(cara["obj"], cara["st"])] - A) > 1e-4 * max(A, 1):
+                malas.append((cara["obj"], cara["st"], round(A, 4), round(suma[(cara["obj"], cara["st"])], 4)))
+        rep["caras_con_area_distinta"] = malas
+        # barras partidas en todos los nodos que caen sobre ellas
+        for n, st, o, A, B in geo_barras:
+            Ltot = math.dist(A, B)
+            if seg3(A, B) is None:
+                cortes = [A, B]
+            else:
+                cortes = [A] + en_lado(A, B) + [B]
+            invertida = o["tipo"] == "COLUMN" and A[2] > B[2]
+            if invertida:
+                cortes = cortes[::-1]
+                A, B = B, A
+            for a, b in zip(cortes, cortes[1:]):
+                barras.append(dict(a=nodo(*a), b=nodo(*b), sec=o["sec"], obj=n, st=st, tipo=o["tipo"], card=o["card"],
+                                   pier=o["pier"], s0=math.dist(A, a), s1=math.dist(A, b), L=Ltot, invertida=invertida))
 
     # ---------- numeración
     orden = sorted(nodos, key=lambda k: (k[2], k[1], k[0]))
@@ -554,8 +871,7 @@ def convertir(e2k_path, std_path, fuerzas_json=None):
     placa_id = {pl["id"]: pl for pl in placas}
 
     def area_pl(pl):
-        P = pl["nodes"]
-        return math.dist(P[0], P[1]) * math.dist(P[1], P[2])
+        return area_poligono(pl["nodes"])
 
     # ---------- revisión de la malla: nodos colgados en lados de placas o de barras, placas repetidas
     por_linea = defaultdict(list)
@@ -577,17 +893,23 @@ def convertir(e2k_path, std_path, fuerzas_json=None):
                 return bisect.bisect_right(lst, hi - 1e-6) - bisect.bisect_left(lst, lo + 1e-6)
         return 0
 
-    n_colg = sum(colgados(pl["nodes"][i], pl["nodes"][(i + 1) % 4]) for pl in placas for i in range(4))
+    n_colg = sum(colgados(pl["nodes"][i], pl["nodes"][(i + 1) % len(pl["nodes"])]) for pl in placas
+                 for i in range(len(pl["nodes"])))
     n_colg += sum(colgados(b["a"], b["b"]) for b in barras)
     rep["nodos_colgados"] = n_colg
     firmas = defaultdict(list)
     for pl in placas:
         firmas[frozenset(pl["nodes"])].append(pl["obj"])
     rep["placas_repetidas"] = [v for v in firmas.values() if len(v) > 1]
-    asp = [max(math.dist(pl["nodes"][0], pl["nodes"][1]), math.dist(pl["nodes"][1], pl["nodes"][2])) /
-           min(math.dist(pl["nodes"][0], pl["nodes"][1]), math.dist(pl["nodes"][1], pl["nodes"][2])) for pl in placas]
+    def forma(pl):
+        P = pl["nodes"]
+        lados = [math.dist(a, b) for a, b in zip(P, P[1:] + P[:1])]
+        return max(lados) ** 2 / (area_pl(pl) * (2 if len(P) == 3 else 1))
+
+    asp = [forma(pl) for pl in placas]
     rep["relacion_aspecto"] = dict(max=round(max(asp), 1), mayores_a_4=sum(a > 4 for a in asp),
-                                   mayores_a_10=sum(a > 10 for a in asp), total=len(asp))
+                                   mayores_a_10=sum(a > 10 for a in asp), total=len(asp),
+                                   triangulos=sum(1 for pl in placas if len(pl["nodes"]) == 3))
 
     # ---------- materiales y propiedades
     mats = OrderedDict()
@@ -682,7 +1004,7 @@ def convertir(e2k_path, std_path, fuerzas_json=None):
         for pl in placas:
             w = area_pl(pl) * pl["t"] * mats[pl["mat"]]["DEN"]
             for k in pl["nodes"]:
-                peso[k] += w / 4
+                peso[k] += w / len(pl["nodes"])
         for b in barras:
             w = math.dist(b["a"], b["b"]) * b["D"] * b["B"] * mats[b["mat"]]["DEN"]
             peso[b["a"]] += w / 2
@@ -693,7 +1015,7 @@ def convertir(e2k_path, std_path, fuerzas_json=None):
             for i in ids:
                 pl = placa_id[i]
                 for k in pl["nodes"]:
-                    peso[k] += v * sf * area_pl(pl) / 4
+                    peso[k] += v * sf * area_pl(pl) / len(pl["nodes"])
         for (mid, wa, wc, d1, d2, comp) in c["memb"]:
             b = barra_id[mid]
             tot = (wa + wc) / 2 * (d2 - d1) * sf

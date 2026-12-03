@@ -85,7 +85,7 @@ doc = fitz.open()
 pg = doc.new_page(width=W, height=Hh)
 items = []
 for e, ns in E.items():
-    prof = sum(pp[n][2] for n in ns) / 4
+    prof = sum(pp[n][2] for n in ns) / len(ns)
     m_ = mat.get(e, "")
     if e >= 50001:
         c = COL["LOSA"]
